@@ -1,4 +1,4 @@
-<!-- i18n: source=ingest.zh.md sha256=e78e2a960410cba44712f7ef28019bb8fde776572b3aae3e8fa0a5c53df4f85e -->
+<!-- i18n: source=ingest.zh.md sha256=331ed08a297be398ea05465d5300a69bd2f19aecb1234b00bd41fb947fee5fa7 -->
 > **English** | [中文](ingest.zh.md)
 
 # Ingest (file parsing)
@@ -87,7 +87,7 @@ to fill in:
 | `.epub` | **Split by OPF spine** (one linear item per unit + non-linear items inlined); fall back to generic pandoc on structural abnormality |
 | `.html` `.htm` `.xhtml` `.docx` | Go through pandoc → Markdown plain text + `--extract-media` to extract media |
 | `.pdf` (with text layer) | pymupdf slices by page to extract the text layer, writing `structured/raw/page-NNN.json` page by page |
-| `.pdf` (scanned copy, MinerU) | MinerU API parses the whole book (>200 pages automatically batched, `pdf.mineru_batch_pages`): `raw/media/` illustrations + `raw/mineru/` (content_list.json + full.md audit artifacts) + `raw/inserts/` records; body chapters split according to MinerU heading hierarchy |
+| `.pdf` (scanned copy, MinerU) | MinerU API parses the whole book (>200 pages automatically batched, `pdf.mineru_batch_pages`): `raw/media/` illustrations + `raw/mineru/` (content_list.json + full.md audit artifacts) + `raw/inserts/` records + one `raw/page-NNN.json` per PDF page (including blank pages) for source-coverage evidence; body chapters split according to MinerU heading hierarchy |
 | `.pdf` (scanned copy, no key) | OCR fallback: render page by page to images → OCR → use as that page's text block (`ocr:true`); rendered page images persisted to `raw/pages/pNNN.png` |
 
 **pandoc media references are normalized on ingest** (2026-09 fix): `--extract-media`

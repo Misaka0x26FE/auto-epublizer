@@ -70,7 +70,7 @@ agent 在 plan.md 记录最终路由与依据（含「是否已询问用户 Mine
 | `.epub` | **按 OPF spine 切分**（线性项一项一单元 + 非线性项内联）；结构异常回退通用 pandoc |
 | `.html` `.htm` `.xhtml` `.docx` | 走 pandoc → Markdown 纯文本 + `--extract-media` 抽媒体 |
 | `.pdf`（有文字层） | pymupdf 按页切片抽文字层，逐页写 `structured/raw/page-NNN.json` |
-| `.pdf`（扫描件，MinerU） | MinerU API 整本解析（>200 页自动分批，`pdf.mineru_batch_pages`）：`raw/media/` 插图 + `raw/mineru/`（content_list.json + full.md 审计产物）+ `raw/inserts/` 记录；正文按 MinerU 标题层级切章 |
+| `.pdf`（扫描件，MinerU） | MinerU API 整本解析（>200 页自动分批，`pdf.mineru_batch_pages`）：`raw/media/` 插图 + `raw/mineru/`（content_list.json + full.md 审计产物）+ `raw/inserts/` 记录 + 每个 PDF 页一份 `raw/page-NNN.json`（含空白页）作为源覆盖证据；正文按 MinerU 标题层级切章 |
 | `.pdf`（扫描件，无 key） | OCR 兜底：逐页渲染为图片 → OCR → 作为该页文本块（`ocr:true`）；渲染页图持久化 `raw/pages/pNNN.png` |
 
 **pandoc 媒体引用在 ingest 时归一化**（2026-09 修复）：`--extract-media` 会把 DOCX 的
