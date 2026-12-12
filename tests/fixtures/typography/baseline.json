@@ -1,7 +1,7 @@
 {
   "epub": {
     "compact": {
-      "content_sha256": "49cd75e21cd89a498ee197b30c3ef2ebf77c1247699320fcbf5818e2563fe7ef",
+      "content_sha256": "531c1da6af1e774fdaa2a9e5a6b38309e620ba33d0313f7785e9b891ca5b9a55",
       "documents": 18,
       "media": {
         "OEBPS/media/cover.png": "15b878e817a04676a892a9b48032668cc44ccce5f6709bbb853d37abb1c49842",
@@ -15,7 +15,7 @@
       "style_sha256": "1f627044ccea0aa2da649f90e87d9074f75ce6bc9f18bf6c6af01f0b6f311946"
     },
     "spacious": {
-      "content_sha256": "49cd75e21cd89a498ee197b30c3ef2ebf77c1247699320fcbf5818e2563fe7ef",
+      "content_sha256": "531c1da6af1e774fdaa2a9e5a6b38309e620ba33d0313f7785e9b891ca5b9a55",
       "documents": 18,
       "media": {
         "OEBPS/media/cover.png": "15b878e817a04676a892a9b48032668cc44ccce5f6709bbb853d37abb1c49842",
@@ -29,7 +29,7 @@
       "style_sha256": "68b19cbc4be532f8fa428b6e5ea398ccfee92bc387a1973a95c7335bff267eb9"
     },
     "standard": {
-      "content_sha256": "49cd75e21cd89a498ee197b30c3ef2ebf77c1247699320fcbf5818e2563fe7ef",
+      "content_sha256": "531c1da6af1e774fdaa2a9e5a6b38309e620ba33d0313f7785e9b891ca5b9a55",
       "documents": 18,
       "media": {
         "OEBPS/media/cover.png": "15b878e817a04676a892a9b48032668cc44ccce5f6709bbb853d37abb1c49842",
@@ -55,7 +55,7 @@
       ]
     ],
     "pages": 21,
-    "pdf_sha256": "6d146e9d40342bf16228c304ce727af7de971218dc7f220676df34ec5e9fdfee",
+    "pdf_sha256": "b9f0815ead9915aff3928c31be274ca443806f643a56fe81e6ce94e231e66beb",
     "pymupdf": "1.28.2",
     "size_mm": [
       148,
