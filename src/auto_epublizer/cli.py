@@ -1088,14 +1088,26 @@ def qa(
     workspace: str | None = typer.Option(None, "--workspace", help="工作区目录"),
     epub: str | None = typer.Option(None, "--epub", help="待检 EPUB 路径"),
     config: str | None = typer.Option(None, "--config", help="配置文件路径"),
+    viewport: bool = typer.Option(False, "--viewport", help="启用 Chromium 窄屏渲染门"),
+    viewport_widths: str | None = typer.Option(
+        None, "--viewport-widths", help="视口宽度（逗号分隔；缺省 320,360,390）"
+    ),
     json_output: bool = typer.Option(False, "--json", help="输出与 report.json 同口径的放行 JSON"),
 ) -> None:
     """结构审计 + epubcheck（写 report.json，聚合 G0–G5 放行判定）。"""
     try:
         cfg = load_config(config or _CONFIG_PATH)
         store = _store_from(workspace, cfg)
-        report = orch.qa(store, epub_path=epub, config=cfg)
-    except (ValueError, OSError, typer.BadParameter) as e:
+        widths = None
+        if viewport_widths:
+            try:
+                widths = tuple(int(item.strip()) for item in viewport_widths.split(","))
+            except ValueError:
+                raise ValueError("--viewport-widths 必须是逗号分隔整数") from None
+        report = orch.qa(
+            store, epub_path=epub, config=cfg, viewport=viewport, viewport_widths=widths
+        )
+    except (ValueError, OSError, RuntimeError, typer.BadParameter) as e:
         _command_error(e, json_output=json_output)
     if json_output:
         _emit_json(json.dumps(report, ensure_ascii=False, indent=2))

@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 import zipfile
+from collections.abc import Mapping
 from datetime import datetime
 from html import escape, unescape
 from pathlib import Path
@@ -103,14 +104,19 @@ blockquote {
 section.footnotes {
   margin-top: 2em;
 }
+a, p, li, td, th {
+  overflow-wrap: break-word; /* 长 URL／不可断串不得撑出窄屏 */
+}
 table.data {
   border-collapse: collapse;
+  max-width: 100%;
   margin: 1em auto; /* 表格居中，只缩不放大由单元格换行控制 */
 }
 table.data th,
 table.data td {
   border: 1px solid #999; /* 功能性边框：保证表格可读 */
-  padding: 0.2em 0.5em;
+  padding: 0.15em 0.3em;
+  overflow-wrap: anywhere;
   text-align: left;
 }
 """
@@ -590,7 +596,10 @@ def dedupe_svg_ids(text: str) -> str:
 
 
 def collect_media(
-    md_text: str, media_root: str | Path
+    md_text: str,
+    media_root: str | Path,
+    *,
+    descriptions: Mapping[str, str] | None = None,
 ) -> tuple[str, list[tuple[str, bytes]], list[str]]:
     """改写 md 中图片引用为 EPUB 内路径（``media/…``）并收集媒体字节。
 
@@ -606,6 +615,30 @@ def collect_media(
     media_root = Path(media_root).resolve()
     seen: dict[str, bytes] = {}
     dropped: list[str] = []
+    descriptions = descriptions or {}
+
+    def _description(src: str, alt: str) -> str:
+        """优先把 agent 写入 inserts 的 content_desc 送进 EPUB alt。"""
+        candidates = [src.strip().replace("\\", "/")]
+        if candidates[0].startswith("raw/"):
+            candidates.append(candidates[0][4:])
+        candidates.append(Path(candidates[0]).name)
+        description = next(
+            (str(descriptions[key]).strip() for key in candidates if descriptions.get(key)),
+            "",
+        )
+        if not description:
+            return alt
+        normalized_alt = alt.strip()
+        filename_alt = {Path(candidates[0]).name, Path(candidates[0]).stem}
+        if (
+            not normalized_alt
+            or normalized_alt in filename_alt
+            or bool(descriptions.get(normalized_alt))
+            or re.fullmatch(r"p\d{3}-(?:img|tbl|fml)\d+", normalized_alt)
+        ):
+            return re.sub(r"\s+", " ", description).replace("\\", "\\\\").replace("]", "\\]")
+        return alt
 
     def _resolve(rel: str) -> tuple[str, bytes] | None:
         """读取共享解析器定位的根内媒体；SVG 保持既有去重行为。"""
@@ -672,9 +705,16 @@ def collect_media(
                 dropped.append(source.group(1))
                 return ""
             href = _collect(unquote(url.path))
-            return f"![]({href})" if href else ""
+            if not href:
+                return ""
+            alt_match = re.search(r'\balt="([^"]*)"', m.group(0), re.IGNORECASE)
+            alt = _description(source.group(1), unescape(alt_match.group(1)) if alt_match else "")
+            return f"![{alt}]({href})"
         href = _collect(source.group(2))
-        return f"![{source.group(1)}]({href})" if href else ""
+        if not href:
+            return ""
+        alt = _description(source.group(2), source.group(1))
+        return f"![{alt}]({href})"
 
     def _rewrite_text(chunk: str) -> str:
         """文本块里的媒体引用逐处改写；行内代码里的 ``![…](…)`` 保持字面。

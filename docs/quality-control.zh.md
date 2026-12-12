@@ -152,6 +152,7 @@ Autofix（可选）：先写可恢复索引 `reviews/<ts>/autofix/index.json`，
   - 媒体：alt 空值（`W_IMG_NO_ALT`）、格式兼容（`W_IMG_FORMAT`）、超大/超宽超高/未压缩
     （`W_IMG_LARGE`/`W_IMG_RATIO`/`W_IMG_UNCOMPRESSED`）、EPUB 总体积（`W_EPUB_SIZE`）；
   - DC 元数据缺失提示（`W_META_INCOMPLETE`）。
+- 源页/逐行覆盖、源注候选完整性、索引页码政策、表格行宽、成品媒体色彩/ICC/位深、生成封面一致性与派生 PDF 时效均接入 QA；显式 `qa --viewport` 另做 Chromium 窄屏真实渲染。详见 [成品质量门禁补齐（2026-12-12）](quality-gates-20261212.zh.md)。
 - 溯源审计（`qa/provenance.py`，postprocessing-spec §2）：三边对账、媒体溯源、逐段覆盖率、
   目录层级——见 G5。
 - **成品呈现对账**（交付审计 S1.2，`qa/provenance.py`）：md 图片引用 ↔ 成品 `<img>`

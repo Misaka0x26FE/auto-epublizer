@@ -44,6 +44,9 @@ def test_valid_style_is_appended_and_digested(tmp_path: Path) -> None:
         "@import url(https://example.com/x.css);",
         "p { margin: 0; } @media print { p { margin: 1em; } }",
         "p { position: absolute; }",
+        "p > strong:only-child { margin-left: -1em; }",
+        "p { text-indent: -2em; }",
+        "blockquote { margin: -1em 0; }",
     ],
 )
 def test_forbidden_style_is_rejected(css: str) -> None:

@@ -1,4 +1,4 @@
-<!-- i18n: source=build.zh.md sha256=258e74ec5d13fa4767c0b867cb8e3a027f11f8d3621c9ce2abbd617f09905f25 -->
+<!-- i18n: source=build.zh.md sha256=e31b060b66d2f198b54c93697a754ae0b7f54d88b92a98a921226d4e29e02c9d -->
 > **English** | [中文](build.zh.md)
 
 # Build (EPUB packaging)
@@ -135,8 +135,7 @@ source TOC lines:
 - **Theme** (`--theme` / `config.output.theme`): `standard` (1.7 line spacing + indent + justified + centered headings,
   default) / `compact` (1.4 + no indent) / `spacious` (2.0). Only typographic fine-tuning; no font-family (2026-11-04);
   no specific font names/colors/font sizes (audit blocks them: `E_THEME_FONT`/`E_THEME_COLOR`).
-- **Per-book style** (`--css` / `config.output.css`): a constrained workspace CSS file (e.g.
-  `preprocessing/book.css`) appended after the theme layer. Only indentation/spacing/line-height/
+- **Per-book style** (`--css` / `config.output.css`): **omit it by default**; use it only for an explicit special typography requirement and record that necessity in the delivery audit. The constrained workspace CSS file (e.g. `preprocessing/book.css`) is appended after the theme layer; negative margin/padding/text-indent, position, float and other declarations that can move content outside the text frame are rejected. Only indentation/spacing/line-height/
   alignment/font-weight typographic properties are allowed; concrete font names, sizes, colors,
   backgrounds, `@` rules and `url()` are rejected (`E_THEME_*`, plus `E_THEME_EXTERNAL` for
   external references). The path must be workspace-relative (symlinks resolved inside), at most
@@ -149,7 +148,9 @@ source TOC lines:
   one and writes `preprocessing/cover.json` (`{"file": "structured/raw/media/…", "evidence": "…"}`, both
   required), build registers it through the existing cover-image path (media bytes unchanged). A declared
   cover unit without a resolvable image logs `cover_without_image` in `events.jsonl` and sets
-  `cover.missing=true` in `status --json`.
+  `cover.missing=true` in `status --json`. When a generated cover is used, QA also verifies
+  that the `cover-generated.json` file SHA, current design digest and packaged cover bytes
+  agree; a confirmed source cover or cover unit takes precedence.
 - **Notes**: standard EPUB `noteref` + `footnote`/`endnote` semantics, complete content, resolvable links and backlinks, resource identity, and current registration binding are mandatory offline checks (see `references/notes.md`). Reader implementation and user settings determine whether a popup appears; readable note areas and round-trip navigation remain the fallback.
 - **TOC hierarchy**: source heading levels (`level`) → nested nav `<ol>` + nested NCX navPoint;
   **in-unit sub-heading anchors** (since 2026-09-29): in-unit h2+ headings automatically get stable ids
@@ -168,7 +169,8 @@ source TOC lines:
   dedicated branches. Code spans stay **verbatim** (including line breaks and emphasis markers)
   and are never rewritten by the general parser.
 - **Images**: only shrink, never enlarge, centered + page-break (`page-break-inside: avoid`); standalone image paragraphs (non-empty alt) →
-  `figure+figcaption` captions.
+  `figure+figcaption` captions. `content_desc` from `raw/inserts/<id>.json` is promoted into EPUB `alt` when the original alt is empty, a filename or an insert id, preventing “description filled but product still shows a resource id”.
+- **Delivery media format**: PDF extraction keeps original bytes only for opaque, mask-free DeviceRGB/DeviceGray. CMYK, Indexed, ICC/spot colors, SMask and drawing-time alpha/blend are rendered from the page rectangle to sRGB. Source-independent product QA then blocks CMYK, malformed ICC, >8 bit and PNG/JPEG decode failures.
 - **Semantic tags**: quote `>` → `blockquote`; verse block `|` → `p.verse`; `- ` → `ul`;
   ordered lists render as `<ol>` **only when the markers run consecutively from 1 with `. `/`、`**
   (native auto-numbering then matches the source numbers); all other `N.`/`N、`/`N)` blocks —

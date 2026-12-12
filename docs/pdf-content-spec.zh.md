@@ -66,7 +66,7 @@ structured/raw/inserts/
 - CLI 生成确定性字段（id / type / source / file / markdown）；agent 补语义字段
   （content_desc / latex）。
 - method 语义：
-  - `embedded`：内嵌栅格图，`extract_image` 提取原始字节；
+  - `embedded`：内嵌栅格图；仅不透明、无掩码的 `DeviceRGB`／`DeviceGray` 保留 `extract_image` 原始字节。CMYK、嵌套 `Indexed(...)`、DeviceN/Separation/ICCBased、SMask，以及绘制期 alpha／混合状态变化，一律按页面矩形渲染为 sRGB；
   - `full_page`：整页渲染成图（图版页/整页插图）；
   - `crop`：页内区域裁剪（表格含图/公式渲染图等）；
   - `table`：表格（md 或裁剪图，配合 file 区分）；
@@ -103,7 +103,7 @@ structured/raw/inserts/
 | 判据 | 判定 | 动作 |
 |---|---|---|
 | 图 block 占页面积 ≥ 0.70、文字覆盖率 < 0.15、**且页面文字 < 200 字** | 整页插图/图版页 | `page.get_pixmap` 整页渲染 → `media/pNNN-page.png`，method=`full_page` |
-| 其余图 block 面积 ≥ 32×32 px | 内嵌插图 | `extract_image` 提取原始字节 → method=`embedded` |
+| 其余图 block 面积 ≥ 32×32 px | 内嵌插图 | 不透明且无掩码的 DeviceRGB/DeviceGray 保留 `extract_image` 字节；CMYK/Indexed/ICCBased/DeviceN/Separation/SMask/绘制效果按页面矩形渲染 → method=`embedded` |
 | 面积 < 32×32 px | 装饰（项目符号/分隔线） | 忽略，不产出记录 |
 
 - **字数守卫（实现补充）**：带 OCR 文字层的扫描页字形覆盖率天然 < 0.15、整页扫描背景
@@ -173,8 +173,8 @@ structured/raw/inserts/
 
 - 渲染类（full_page / crop）：控制渲染 dpi/缩放使**最长边 ≤ 1800px**（`MAX_IMAGE_DIM`），
   纯 fitz、确定性；
-- 内嵌图：保留 `extract_image` 原始字节（PNG 带 alpha 保留——EPUB 支持），不重压缩；
-  Pillow 重采样/JPEG 量化留作扩展点（需新依赖，本轮不做）。
+- 内嵌图：仅不透明、无 SMask 的 `DeviceRGB`／`DeviceGray` 保留 `extract_image` 原始字节，不重压缩。其余色彩空间、嵌套 `Indexed(...)`、掩码、非 Normal 混合或绘制期 alpha，一律按页面矩形以原生像素尺寸渲染，保留最终合成后的 sRGB 外观，避免 CMYK 阅读器差异、负片／空白输出与透明度丢失。Pillow 重采样/JPEG 量化留作扩展点。
+- 成品媒体 QA（`qa/media.py`）与来源类型无关：逐张解码包内图片，阻断 CMYK／无 alpha 的四分量图、畸形或非 sRGB ICC、ICC 分量数不符、PNG/JPEG 位深 >8 bit，以及 PNG/JPEG 解码失败；WebP/AVIF/GIF/BMP 解码失败保留 warning 以维持兼容性。
 
 ## 9. provenance 审计扩展
 

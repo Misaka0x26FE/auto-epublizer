@@ -1,4 +1,4 @@
-<!-- i18n: source=epub-template-spec.zh.md sha256=2b457180d38d270c531d2b60caa8c2b64dab013faec7879d23dad2362412bb00 -->
+<!-- i18n: source=epub-template-spec.zh.md sha256=18f322b09d594deb917e3ed75a807e48f83afcd9415350bbda94372f3a7d116f -->
 > **English** | [中文](epub-template-spec.zh.md)
 
 # EPUB File Spec: Unstyled Standard Template + Limited Themes
@@ -195,16 +195,21 @@ _STYLE_CSS (§4.1 functional rules)
 ```
 
 All three are concatenated in that order into a single `OEBPS/style.css`; later declarations
-of equal specificity override earlier ones. Artifact freshness still depends on the style
-digest: a theme or per-book style change must rebuild and re-run digest validation, and
-historical release records are never overwritten. The sample book and baseline under
+of equal specificity override earlier ones. **The third layer is omitted by default**: do not
+provide per-book CSS without an explicit special typography requirement. Negative
+margin/padding/text-indent, position, float and other declarations that can push content out
+of the text frame are rejected by the whitelist; long-string wrapping and table shrinking are
+covered by the base functional style. Artifact freshness still depends on the style digest: a
+theme or per-book style change must rebuild and re-run digest validation, and historical
+release records are never overwritten. The sample book and baseline under
 `tests/fixtures/typography/` support before/after comparison.
 
 ### 5.5 EPUB Acceptance Matrix (Proposed; "supported" only after P4/P8 measurements)
 
 | Level | Values | Status |
 |---|---|---|
-| Browser-simulated widths | 320 / 600 / 768 CSS px, three themes, default and 200% font size | pending P4 |
+| Chromium narrow-viewport gate | `qa --viewport`, 320 / 360 / 390 CSS px; page/element/table overflow and CJK italics | implemented, explicit opt-in; missing browser fails |
+| Browser combination matrix | 600 / 768 CSS px, three themes, default and 200% font size | pending P4 |
 | Reading systems | Thorium and KOReader (record actual versions) | not measured |
 | Dark mode / font substitution | representative samples | not measured |
 | Structural acceptance | EPUBCheck zero errors + notes/media/TOC/content reconciliation | enforced per build |

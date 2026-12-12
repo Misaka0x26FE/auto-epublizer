@@ -52,6 +52,26 @@ _DENY = ("url(", "expression(", "javascript:", "<", ">")
 _BLOCK = re.compile(r"([^{}]+)\{([^{}]*)\}")
 
 
+def _has_negative_offset(prop: str, value: str) -> bool:
+    if prop not in {
+        "margin",
+        "margin-top",
+        "margin-right",
+        "margin-bottom",
+        "margin-left",
+        "padding",
+        "padding-top",
+        "padding-right",
+        "padding-bottom",
+        "padding-left",
+        "text-indent",
+    }:
+        return False
+    return bool(
+        re.search(r"(?<![\w.])-\d*(?:\.\d+)?(?:px|em|rem|%|pt|ch|ex|vw|vh|vmin|vmax)?", value)
+    )
+
+
 def validate_book_css(css: str) -> None:
     """校验按书 CSS；不合法抛中文 ``ValueError``。"""
     if not isinstance(css, str):
@@ -79,6 +99,9 @@ def validate_book_css(css: str) -> None:
                 )
             if any(token in declaration.lower() for token in _DENY):
                 raise ValueError(f"按书样式含禁用值：{declaration.strip()[:60]}")
+            value = declaration.split(":", 1)[1].strip()
+            if _has_negative_offset(prop, value):
+                raise ValueError(f"按书样式不允许负偏移（会把内容推出正文框）：{prop}: {value}")
     if stripped.strip() and matched == 0:
         raise ValueError("按书样式没有可解析的规则块")
     if stripped.count("{") != matched:

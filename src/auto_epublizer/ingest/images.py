@@ -12,6 +12,8 @@
 
 from __future__ import annotations
 
+import re
+from contextlib import suppress
 from pathlib import Path
 
 import pymupdf as fitz
@@ -24,6 +26,7 @@ MIN_IMAGE_SIZE = 32  # 短边小于该值（px）视为装饰（项目符号/分
 MAX_IMAGE_DIM = 1800  # 渲染类图片最长边上限
 BACKGROUND_AREA_RATIO = 0.85  # 图占页面积超此值且页面文字多 → 判为扫描背景，跳过
 RENDER_DPI = 150  # 渲染类（整页/裁剪）初始 dpi
+_RAW_DELIVERY_COLORSPACES = {"DeviceRGB", "DeviceGray"}
 
 
 def large_image_rects(page: fitz.Page) -> list[fitz.Rect]:
@@ -82,6 +85,92 @@ def _render_clip(page: fitz.Page, rect: fitz.Rect) -> fitz.Pixmap:
         zoom *= 0.7
 
 
+def _requires_page_render(cs_name: str) -> bool:
+    """原始流是否必须经页面渲染才能保留正确颜色。
+
+    只放行无需 PDF 色彩转换的 DeviceRGB／DeviceGray。DeviceCMYK 会原样产出
+    阅读器兼容性不一致的四分量 JPEG；``Indexed(...)`` 的底层空间仍是嵌套的
+    DeviceN／Separation／ICCBased，不能用 ``startswith`` 漏判。其余空间统一按
+    页面矩形渲染为 sRGB PNG。
+    """
+    return cs_name.strip() not in _RAW_DELIVERY_COLORSPACES
+
+
+def _resource_xrefs(doc: fitz.Document, owner: int, key: str) -> list[int]:
+    """读取 PDF Resources 下某个字典的 indirect xref（直写字典也兼容）。"""
+    try:
+        kind, value = doc.xref_get_key(owner, key)
+    except Exception:  # noqa: BLE001  损坏/旧版 PDF 按需渲染处理
+        return []
+    if kind == "xref":
+        try:
+            return [int(value.split()[0])]
+        except (ValueError, IndexError):
+            return []
+    if kind == "dict":
+        return [int(match) for match in re.findall(r"(\d+)\s+0\s+R", value)]
+    return []
+
+
+def _extgstate_requires_render(doc: fitz.Document, xref: int) -> bool:
+    """ExtGState 是否含非不透明绘制、非 Normal 混合或软掩码。"""
+    try:
+        obj = doc.xref_object(xref)
+    except Exception:  # noqa: BLE001
+        return True
+    for key in ("ca", "CA"):
+        match = re.search(rf"/{key}\s+([0-9.]+)", obj)
+        if match and float(match.group(1)) < 1.0:
+            return True
+    blend = re.search(r"/BM\s+/([A-Za-z0-9]+)", obj)
+    if blend and blend.group(1) != "Normal":
+        return True
+    return bool(re.search(r"/SMask\s+(?!null\b)\S+", obj))
+
+
+def _drawing_state_requires_render(doc: fitz.Document, page: fitz.Page) -> bool:
+    """页面或其 Form XObject 是否用改变外观的图形状态绘制图片。
+
+    不做语义猜测：只要页面引用的 ExtGState 含 ``ca/CA<1``、非 Normal ``BM`` 或
+    ``SMask``，该页所有内嵌图都走页面渲染。宁可多渲染，也不能把 40% 透明度标志
+    原样写成纯黑位图。
+    """
+    owners = [int(getattr(page, "xref", 0) or 0)]
+    with suppress(Exception):  # noqa: BLE001  旧版/损坏 PDF 按需渲染处理
+        owners.extend(int(item[0]) for item in page.get_xobjects())
+    for owner in owners:
+        for gs_xref in _resource_xrefs(doc, owner, "Resources/ExtGState"):
+            if _extgstate_requires_render(doc, gs_xref):
+                return True
+    return False
+
+
+def _image_has_mask(page: fitz.Page, xref: int) -> bool:
+    """PyMuPDF 的图像信息是否声明 SMask/掩码。"""
+    try:
+        return any(
+            int(info.get("xref", -1)) == xref and bool(info.get("has-mask"))
+            for info in page.get_image_info(xrefs=True)
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _render_embedded_image(
+    page: fitz.Page,
+    rect: fitz.Rect,
+    *,
+    width: int,
+    height: int,
+    path: Path,
+) -> None:
+    """按内嵌图原始像素尺寸渲染图片矩形，保留页面最终显示颜色。"""
+    zoom_x = max(1, width - 1) / rect.width
+    zoom_y = max(1, height - 1) / rect.height
+    pix = page.get_pixmap(matrix=fitz.Matrix(zoom_x, zoom_y), clip=rect, alpha=False)
+    pix.save(str(path))
+
+
 def extract_embedded_images(
     doc: fitz.Document,
     page: fitz.Page,
@@ -105,6 +194,7 @@ def extract_embedded_images(
     page_area = abs(page.rect) or 1.0
     file_by_xref: dict[int, str] = {}
     seen_xrefs: set[int] = set()
+    page_draw_effects = _drawing_state_requires_render(doc, page)
     for info in page.get_images(full=True):
         xref = int(info[0])
         if xref in seen_xrefs:
@@ -127,10 +217,25 @@ def extract_embedded_images(
                 except Exception:  # noqa: BLE001  损坏对象：跳过该 xref
                     break
                 iid = next_insert_id(records, page_no, "image")
-                name = f"{iid}.{img['ext']}"
-                rel = f"media/{name}"
                 media_dir.mkdir(parents=True, exist_ok=True)
-                (media_dir / name).write_bytes(img["image"])
+                if (
+                    _requires_page_render(str(img.get("cs-name", "")))
+                    or bool(img.get("smask"))
+                    or page_draw_effects
+                    or _image_has_mask(page, xref)
+                ):
+                    name = f"{iid}.png"
+                    _render_embedded_image(
+                        page,
+                        rect,
+                        width=int(img["width"]),
+                        height=int(img["height"]),
+                        path=media_dir / name,
+                    )
+                else:
+                    name = f"{iid}.{img['ext']}"
+                    (media_dir / name).write_bytes(img["image"])
+                rel = f"media/{name}"
                 file_by_xref[xref] = rel
                 src = InsertSource(
                     page=page_no,

@@ -126,9 +126,9 @@ def _current_baseline(tmp_path: Path) -> dict:
         epub[theme] = tb.layout_digest(built["epub"])
     payload = {
         "schema_version": 1,
-        "generated_at": "2026-11-10",
+        "generated_at": "2026-12-12",
         "manifest": "tests/fixtures/typography/manifest.json",
-        "note": "版式基线：EPUB 摘要与 git 状态无关；PDF 摘要绑定 Chromium/字体环境，跨环境只比内容完整性。",
+        "note": "版式基线：2026-12-12 因 issue #109 加入长串断行/表格收缩而重录；EPUB 摘要与 git 状态无关，PDF 摘要绑定 Chromium/字体环境。",
         "epub": epub,
         "pdf": None,
     }

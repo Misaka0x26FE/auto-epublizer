@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -65,7 +66,34 @@ def released_fixture(root: Path, name: str) -> tuple[RunStore, Path]:
             "artifacts_digest": artifacts_digest(store, epub_path=chosen),
         }
     )
+    review_dir = store.reviews_dir / "review-20260101T000000"
+    review_dir.mkdir(parents=True, exist_ok=True)
+    unit_ids = [unit.id for unit in store.load_publication().units]
+    rows = [f"| {unit} | 1-2 | 12 | 无 |" for unit in unit_ids]
+    if len(rows) < 2:
+        rows.append(f"| {unit_ids[0]} | 3-4 | 8 | 无 |")
+    (review_dir / "reading-log.md").write_text(
+        "# 实际阅读记录\n\n| 单元 | 位置 | 句数 | 发现与处置 |\n| --- | --- | --- | --- |\n"
+        + "\n".join(rows)
+        + "\n",
+        encoding="utf-8",
+    )
+    source_sha = store.load_publication().meta.source_sha256
+    epub_sha = hashlib.sha256(chosen.read_bytes()).hexdigest()
+    (store.dir / "README.md").write_text(
+        f"# {name}\n\n源 sha256 `{source_sha}`\n",
+        encoding="utf-8",
+    )
+    (store.reviews_dir / "delivery-20260101.md").write_text(
+        f"# 交付审计\n\n源 sha256 `{source_sha}`\nEPUB sha256 `{epub_sha}`\n",
+        encoding="utf-8",
+    )
     return store, chosen
+
+
+def declare_version(store: RunStore, version: str) -> None:
+    for path in (store.dir / "README.md", store.reviews_dir / "delivery-20260101.md"):
+        path.write_text(path.read_text(encoding="utf-8") + f"\n版本 v{version}\n", encoding="utf-8")
 
 
 def ledger_rows(path: Path) -> tuple[list[str], dict[str, list[str]]]:
@@ -132,6 +160,121 @@ def test_pack_refuses_interrupted_batch_and_name_collision(root: Path, cli: str)
     )
     assert collision.returncode != 0
     assert not (root / "outbox" / "collision").exists()
+
+
+def test_pack_refuses_version_without_note(root: Path, cli: str) -> None:
+    store, _ = released_fixture(root, "alpha")
+    result = run(
+        root, "pack_outbox", store.dir, "--batch", "delivery", "--version", "1.0.0", "--cli", cli
+    )
+    assert result.returncode != 0
+    assert "缺 VERSION_NOTES" in result.stderr
+    assert not (root / "outbox" / "delivery").exists()
+
+
+def test_pack_requires_fresh_reading_log_unless_explicitly_waived(root: Path, cli: str) -> None:
+    store, _ = released_fixture(root, "alpha")
+    log = next(store.reviews_dir.glob("review-*/reading-log.md"))
+    log.unlink()
+    missing = run(root, "pack_outbox", store.dir, "--batch", "missing-reading", "--cli", cli)
+    assert missing.returncode != 0
+    assert "缺实际阅读记录" in missing.stderr
+    waived = run(
+        root,
+        "pack_outbox",
+        store.dir,
+        "--batch",
+        "waived-reading",
+        "--allow-missing-reading",
+        "--cli",
+        cli,
+    )
+    assert waived.returncode == 0, waived.stderr
+
+
+def test_pack_rejects_reading_log_older_than_final_inputs(root: Path, cli: str) -> None:
+    store, _ = released_fixture(root, "alpha")
+    log = next(store.reviews_dir.glob("review-*/reading-log.md"))
+    os.utime(log, (1, 1))
+    result = run(root, "pack_outbox", store.dir, "--batch", "stale-reading", "--cli", cli)
+    assert result.returncode != 0
+    assert "阅读记录早于" in result.stderr
+
+
+def test_pack_rejects_audit_or_readme_bound_to_old_bytes(root: Path, cli: str) -> None:
+    store, _ = released_fixture(root, "alpha")
+    audit = store.reviews_dir / "delivery-20260101.md"
+    audit.write_text("# 旧审计\n\n源 sha256 `old`\nEPUB sha256 `old`\n", encoding="utf-8")
+    result = run(root, "pack_outbox", store.dir, "--batch", "stale-audit", "--cli", cli)
+    assert result.returncode != 0
+    assert "交付审计未绑定" in result.stderr
+    assert not (root / "outbox" / "stale-audit").exists()
+
+    store, _ = released_fixture(root, "beta")
+    (store.dir / "README.md").write_text("# 旧 README\n\n源 sha256 `old`\n", encoding="utf-8")
+    result = run(root, "pack_outbox", store.dir, "--batch", "stale-readme", "--cli", cli)
+    assert result.returncode != 0
+    assert "README.md 未绑定" in result.stderr
+    assert not (root / "outbox" / "stale-readme").exists()
+
+
+def test_reading_rows_use_exact_unit_ids_not_substrings(root: Path) -> None:
+    parse = runpy.run_path(str(root / "docs" / "pack_outbox.py"))["_reading_rows"]
+    text = (
+        "| 单元 | 位置 | 句数 | 发现与处置 |\n| --- | --- | --- | --- |\n"
+        "| ch10 | 1-20 | 20 | 无 |\n"
+    )
+    rows, missing = parse(text, ["ch1", "ch10"])
+    assert len(rows) == 1 and missing == ["ch1"]
+
+
+def test_reading_rows_require_disposition_and_expand_ranges(root: Path) -> None:
+    parse = runpy.run_path(str(root / "docs" / "pack_outbox.py"))["_reading_rows"]
+    empty = (
+        "| 单元 | 位置 | 句数 | 发现与处置 |\n| --- | --- | --- | --- |\n| ch01 | 1-20 | 20 |  |\n"
+    )
+    rows, missing = parse(empty, ["ch01"])
+    assert not rows and missing == ["ch01"]
+    no_position = (
+        "| 单元 | 位置 | 句数 | 发现与处置 |\n| --- | --- | --- | --- |\n| ch01 | | | 发现 2 处 |\n"
+    )
+    rows, missing = parse(no_position, ["ch01"])
+    assert not rows and missing == ["ch01"]
+    ranged = (
+        "| 单元 | 位置 | 句数 | 发现与处置 |\n| --- | --- | --- | --- |\n"
+        "| ch01–ch03 | 1-60 | 60 | 无 |\n"
+    )
+    rows, missing = parse(ranged, ["ch01", "ch02", "ch03"])
+    assert len(rows) == 1 and not missing
+
+
+def test_delivery_evidence_rejects_empty_source_identity(root: Path) -> None:
+    module = runpy.run_path(str(root / "docs" / "pack_outbox.py"))
+    reviews = root / "reviews"
+    reviews.mkdir()
+    (reviews / "delivery-20260101.md").write_text("# audit\n", encoding="utf-8")
+    (root / "README.md").write_text("# readme\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="源 SHA256"):
+        module["_delivery_evidence"](root, source_sha256="", epub_sha256="a" * 64, version="")
+
+
+def test_check_inbox_moves_only_archived_bytes(root: Path) -> None:
+    store, _ = released_fixture(root, "alpha")
+    source = next((store.source_dir).iterdir())
+    inbox = root / "inbox"
+    inbox.mkdir(exist_ok=True)
+    delivered = inbox / "delivered.md"
+    delivered.write_bytes(source.read_bytes())
+    fresh = inbox / "fresh.md"
+    fresh.write_text("not archived", encoding="utf-8")
+    check = run(root, "check_inbox")
+    assert check.returncode == 1
+    assert "已归档" in check.stdout
+    applied = run(root, "check_inbox", "--apply")
+    assert applied.returncode == 0, applied.stderr
+    assert not delivered.exists()
+    assert (inbox / "ignore" / delivered.name).read_bytes() == source.read_bytes()
+    assert fresh.read_text(encoding="utf-8") == "not archived"
 
 
 def test_ledger_preserves_manual_by_slug_and_machine_cells(root: Path, cli: str) -> None:
@@ -346,6 +489,14 @@ def test_failed_manifest_write_does_not_publish_completion(root: Path, cli: str)
     report = json.loads(store.report_path.read_text(encoding="utf-8"))
     report["artifacts_digest"] = artifacts_digest(store, epub_path=epub)
     store.save_qa(report)
+    source_sha = store.load_publication().meta.source_sha256
+    epub_sha = hashlib.sha256(epub.read_bytes()).hexdigest()
+    (store.reviews_dir / "delivery-20260101.md").write_text(
+        f"# 交付审计\n\n源 sha256 `{source_sha}`\nEPUB sha256 `{epub_sha}`\n",
+        encoding="utf-8",
+    )
+    log = next(store.reviews_dir.glob("review-*/reading-log.md"))
+    os.utime(log, None)
     wrapper = (
         "import resource,runpy,sys;"
         "resource.setrlimit(resource.RLIMIT_FSIZE,(256,256));"
@@ -388,21 +539,44 @@ def test_pack_writes_machine_manifest_and_refuses_archived_name(root: Path, cli:
     from auto_epublizer.archive import plan_archive
 
     store, epub = released_fixture(root, "alpha")
+    declare_version(store, "2.0.0")
     result = run(
-        root, "pack_outbox", store.dir, "--batch", "delivery", "--version", "2.0", "--cli", cli
+        root,
+        "pack_outbox",
+        store.dir,
+        "--batch",
+        "delivery",
+        "--version",
+        "2.0.0",
+        "--version-note",
+        "2.0.0=MAJOR:合成交付夹具",
+        "--cli",
+        cli,
     )
     assert result.returncode == 0, result.stderr
     batch = root / "outbox" / "delivery"
     data = _json.loads((batch / "batch.json").read_text(encoding="utf-8"))
     assert data["schema_version"] == "auto-epublizer/batch/v1"
-    assert data["books"][0]["version"] == "2.0"
+    assert data["books"][0]["version"] == "2.0.0"
+    assert data["books"][0]["version_level"] == "MAJOR"
+    assert data["books"][0]["reading"]["status"] == "ok"
     assert data["books"][0]["artifacts"][0]["path"] == f"epub/{epub.name}"
     plan = plan_archive(root / "outbox")
     assert [item["name"] for item in plan["keep"]] == ["delivery"]
     assert plan["unresolved"] == []
     (root / "outbox" / ".archive" / "delivery").mkdir(parents=True)
     again = run(
-        root, "pack_outbox", store.dir, "--batch", "delivery", "--version", "2.0", "--cli", cli
+        root,
+        "pack_outbox",
+        store.dir,
+        "--batch",
+        "delivery",
+        "--version",
+        "2.0.0",
+        "--version-note",
+        "2.0.0=MAJOR:合成交付夹具",
+        "--cli",
+        cli,
     )
     assert again.returncode != 0
     assert "已归档" in again.stderr

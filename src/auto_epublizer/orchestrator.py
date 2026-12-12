@@ -465,6 +465,17 @@ def _render_and_pack(
         book_css, book_css_sha = read_book_css(store, cfg.output.css)
     out_path = Path(output) if output else store.output_dir / f"{pub.slug}.epub"
     media_root = store.structured_dir / "raw" / "media"
+    from .ingest.inserts import read_inserts
+
+    insert_descriptions: dict[str, str] = {}
+    for record in read_inserts(store.structured_dir / "raw"):
+        description = str(record.content_desc or "").strip()
+        if not description:
+            continue
+        insert_descriptions[record.id] = description
+        if record.file:
+            insert_descriptions[record.file] = description
+            insert_descriptions[Path(record.file).name] = description
     content = []
     media: dict[str, bytes] = {}
     media_dropped: dict[str, list[str]] = {}
@@ -506,7 +517,9 @@ def _render_and_pack(
                 text = str(t["target_markdown"])
             else:
                 text = str((note_plan["notes_by_id"].get(nid) or {}).get("source_markdown") or "")
-            text, note_media, note_dropped = collect_media(text, media_root)
+            text, note_media, note_dropped = collect_media(
+                text, media_root, descriptions=insert_descriptions
+            )
             if note_dropped:
                 media_dropped[f"notes/{nid}"] = note_dropped
             for epub_path, data in note_media:
@@ -566,7 +579,9 @@ def _render_and_pack(
         # 锚点级目录（epub-template-spec §3）：与渲染源同一 md 提取子标题锚点
         # （id 与 markdown_to_xhtml 自动 id 规则一致，nav 链接不悬空）。
         e["anchors"] = subheading_anchors(md_text, e["id"])
-        md_text, unit_media, dropped = collect_media(md_text, media_root)
+        md_text, unit_media, dropped = collect_media(
+            md_text, media_root, descriptions=insert_descriptions
+        )
         if dropped:
             media_dropped[e["id"]] = dropped
         for epub_path, data in unit_media:
@@ -2399,7 +2414,12 @@ def _hygiene_summary(store: RunStore) -> dict[str, Any]:
 
 
 def qa(
-    store: RunStore, *, epub_path: str | None = None, config: Config | None = None
+    store: RunStore,
+    *,
+    epub_path: str | None = None,
+    config: Config | None = None,
+    viewport: bool = False,
+    viewport_widths: tuple[int, ...] | None = None,
 ) -> dict[str, Any]:
     from auto_translator.glossary import read_conflicts_jsonl
 
@@ -2486,6 +2506,50 @@ def qa(
             if str(entry["id"]) in render_inputs
         },
     )
+    # 源页→structured 覆盖（P0）：PDF 缺页/重页/缺 raw 证据硬阻断；块级差异只报候选。
+    from .qa.source_coverage import audit_source_coverage
+
+    source_coverage = audit_source_coverage(store)
+    for finding in source_coverage["findings"]:
+        audit.add(
+            str(finding["level"]),
+            str(finding["code"]),
+            str(finding["message"]),
+            data=finding.get("data") or {},
+        )
+    # 源注清点（P0）：有注文证据却未登记、候选未处置、inventory=unverified 都阻断。
+    from .qa.note_inventory_gate import audit_note_inventory
+
+    note_inventory = audit_note_inventory(store)
+    for finding in note_inventory["findings"]:
+        audit.add(
+            str(finding["level"]),
+            str(finding["code"]),
+            str(finding["message"]),
+            data=finding.get("data") or {},
+        )
+    # 索引↔正文/页码（P1）：越界页码与策略冲突硬阻断，标签未命中只报候选。
+    from .qa.index_audit import audit_index
+
+    index_audit = audit_index(store)
+    for finding in index_audit["findings"]:
+        audit.add(
+            str(finding["level"]),
+            str(finding["code"]),
+            str(finding["message"]),
+            data=finding.get("data") or {},
+        )
+    # 语义对齐候选（P1）：重复/照抄/数字矛盾可见，但不自动改写、不冒充语义终审。
+    from .qa.semantic import audit_semantic_alignment
+
+    semantic_audit = audit_semantic_alignment(store)
+    for finding in semantic_audit["findings"]:
+        audit.add(
+            str(finding["level"]),
+            str(finding["code"]),
+            str(finding["message"]),
+            data=finding.get("data") or {},
+        )
     # 已登记生成封面但成品没有 cover-image：重建/同步静默失败必须阻断（#71/#100）
     from .cover import CoverError, epub_has_cover
     from .cover import read_record as read_cover_record
@@ -2506,6 +2570,45 @@ def qa(
                 "error",
                 "E_COVER_RECORDED_MISSING",
                 "已登记生成封面，但成品 OPF 没有 cover-image（重新 build 或检查封面文件）",
+            )
+        # 生成封面实际投入成品时，登记/设计/包内字节必须同源；源封面或 cover 单元
+        # 优先时生成件不参与交付，不用它去误判源封面。
+        from .preprocess.cover import read_confirmed_cover
+
+        try:
+            confirmed_cover = read_confirmed_cover(store)
+        except ValueError as exc:
+            audit.add("error", "E_COVER_RECORD_MISSING", str(exc))
+            confirmed_cover = None
+        if confirmed_cover is None and not any(unit.kind == "cover" for unit in pub.units):
+            from .cover import verify_generated_cover
+
+            for finding in verify_generated_cover(store, pub, epub, config or Config()):
+                audit.add(
+                    str(finding["level"]),
+                    str(finding["code"]),
+                    str(finding["message"]),
+                    data=finding.get("data") or {},
+                )
+    # 派生 PDF 不进入 EPUB artifacts_digest，但存在旁路清单时必须与当前 EPUB 字节
+    # 一致；EPUB 重建后旧 PDF／旧清单不能再被当成已核验交付件（issue #110）。
+    derived_pdf = store.output_dir / f"{pub.slug}.pdf"
+    from .pdfexport import manifest_path, verify_pdf_artifact
+
+    if derived_pdf.is_file() or manifest_path(derived_pdf).is_file():
+        pdf_verdict = verify_pdf_artifact(derived_pdf)
+        if not pdf_verdict.get("ok"):
+            failed = [
+                str(item.get("name"))
+                for item in pdf_verdict.get("checks") or []
+                if not item.get("ok")
+            ]
+            audit.add(
+                "error",
+                "E_PDF_STALE",
+                f"派生 PDF 与当前 EPUB／旁路清单不一致：{derived_pdf.name}"
+                f"（{', '.join(failed) or pdf_verdict.get('error') or 'unverified'}）；"
+                "请从当前 EPUB 重新运行 pdf",
             )
     review_result = latest_review_payload(store)
     ledger = review_ledger(store)
@@ -2543,6 +2646,11 @@ def qa(
         "stale": errata_stale,
     }
     hygiene_summary = _hygiene_summary(store)
+    viewport_result: dict[str, Any] | None = None
+    if viewport:
+        from .qa.viewport import audit_viewport
+
+        viewport_result = audit_viewport(epub, widths=viewport_widths or (320, 360, 390))
     report = generate_report(
         pub.slug,
         audit,
@@ -2564,6 +2672,11 @@ def qa(
         software_detail=(config or Config()).output.software_detail,
         rights_present=bool(str(pub.meta.rights or "").strip()),
         hygiene=hygiene_summary,
+        viewport=viewport_result,
+        source_coverage=source_coverage,
+        note_inventory=note_inventory,
+        index_audit=index_audit,
+        semantic_audit=semantic_audit,
     )
     _write_g0_details(store, report, g0_flags)
     if hygiene_summary.get("error"):

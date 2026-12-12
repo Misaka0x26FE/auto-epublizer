@@ -1,4 +1,4 @@
-<!-- i18n: source=delivery.zh.md sha256=d50ed4ed9637905dce8cedf2687fd6b8b47fa0dfc7d6ff760ba143a85efeedd9 -->
+<!-- i18n: source=delivery.zh.md sha256=22aa11848bfa6a767e64e6c832da551f86752bbde6a8f2c418632fa49278a06f -->
 > **English** | [中文](delivery.zh.md)
 
 # Delivery (delivery audit: mandatory full validation after qa and before delivery)
@@ -23,6 +23,7 @@ After `qa` returns `released=True` and before handing the product to the user/di
 ```bash
 auto-epublizer preprocess          # idempotently refresh facts (reconcile against current artifacts, not an old snapshot)
 auto-epublizer qa                  # confirm released=True; released_reason=ok
+auto-epublizer qa --viewport       # explicitly run the 320/360/390px Chromium gate; missing browser fails
 ```
 
 ## 1. Tool reconciliation review (read report.json)
@@ -36,6 +37,8 @@ auto-epublizer qa                  # confirm released=True; released_reason=ok
 | `align_md_drift` | 0 (translation body consistent with alignment) |
 | `g0_terminology_open` / `g0_structure_open` | 0 / 0 |
 | `glossary_conflicts_open` / `catalog_unresolved_open` | 0 / 0 |
+| `source_coverage` / `note_inventory` / `index_audit` / `semantic_audit` | no errors; verify every candidate against source |
+| `viewport_checked` / `viewport_ok` | true / true when explicitly run; never claim render acceptance otherwise |
 | `W_INSERT_NO_DESC` / `W_REPAIR_UNRESOLVED` / `W_REPAIR_STALE_UNIT` / `W_DELIVERY_AUDIT_MISSING` | review and handle item by item (see §4) |
 
 Error-level provenance findings (`provenance_findings`) must be cleared; warnings are
@@ -67,7 +70,8 @@ mkdir -p /tmp/epub-check && cd /tmp/epub-check && unzip -o <slug>.epub
 
 ## 3. Manual checks
 
-- Cover: `cover-image` points to the correct image, no cropping anomaly;
+- Cover: `cover-image` points to the correct image, no cropping anomaly; generated covers also require record SHA, design digest and packaged bytes to agree;
+- Narrow viewport: `qa --viewport` has zero overflow/table overflow/CJK italics; fix wide tables and long URLs in content, not with negative margins;
 - Metadata: `dc:title/creator/translator/language` vs the copyright page (already written
   back via `meta` during preprocessing; recheck here);
 - landmarks: frontmatter/bodymatter/backmatter point to existing documents.
@@ -103,6 +107,13 @@ defect found → locate (source text structured / translation translation / buil
 
 ## 7. Delivery record (mandatory)
 
+Actual reading must be complete before writing the record: `reviews/**/reading-log.md` records
+positions/block or sentence counts plus findings and disposition per unit; reread after repairs,
+and read after the final structured/translation/EPUB changes. `scope:"full"` may not exceed
+recorded coverage; for >10 units follow G1 sampling and read high-risk chapters in full.
+The packer selects the newest log by mtime and rejects substring unit matches, missing
+positions/dispositions and stale logs.
+
 Write `reviews/delivery-<YYYYMMDD-HHMMSS>.md` (once this file exists, qa no longer warns
 `W_DELIVERY_AUDIT_MISSING`):
 
@@ -125,7 +136,9 @@ Write `reviews/delivery-<YYYYMMDD-HHMMSS>.md` (once this file exists, qa no long
 - Repair loop rounds: 0 (or N)
 - Artifact list and sync: local/backup/cloud/repository (byte-check result)
 - Check mode: mark each check redo/reuse; reuse requires unchanged input digest and checking rules
-- Source identity: actual source/ hash vs registered identity; missing external sources/ is unknown, not a three-way match
+- Source identity: full actual source/ sha256 vs registered identity; missing external sources/ is unknown, not a three-way match
+- Product identity: current full EPUB sha256, byte count, version (vMAJOR.MINOR.PATCH) and change level/reason
+- Version consistency: README, delivery audit, MANIFEST and git tag use the same version identity
 - Mechanical green is not content acceptance: state verified scope, unknowns and remaining manual review
 ```
 
@@ -146,8 +159,9 @@ distribution notes and version record.
 When delivering a print PDF: the PDF and `<pdf>.manifest.json` are **derived artifacts**
 outside the EPUB `qa` digest. Use `pdf-verify --pdf <path> --json` to reconcile the source
 EPUB/PDF hashes, page count and parameters, and record `pdf.sha256` in the delivery record.
-A corrupt manifest, missing source or changed PDF must fail; "the EPUB still builds" is not
-a substitute for derived-artifact reconciliation.
+After an EPUB rebuild, a stale PDF/manifest is blocked by `qa` as `E_PDF_STALE`. A corrupt
+manifest, missing source or changed PDF must fail; "the EPUB still builds" is not a substitute
+for derived-artifact reconciliation.
 
 ## 9. Distilling experience
 

@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import base64
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -61,8 +62,13 @@ def _tgt_notes(target_markdown: str) -> dict[str, Any]:
     }
 
 
-def _write_media(root: Path, name: str, data: bytes = b"PNG") -> None:
-    """写入临时源资源。"""
+_PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+)
+
+
+def _write_media(root: Path, name: str, data: bytes = _PNG) -> None:
+    """写入临时源资源（默认使用可解码的 1×1 PNG）。"""
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
@@ -157,7 +163,7 @@ def test_source_paths_survive_production_chain(
     epub, dropped = _production_epub(tmp_path, media_root, md)
     assert dropped == []
     with zipfile.ZipFile(epub) as archive:
-        assert archive.read(f"OEBPS/media/{name}") == b"PNG"
+        assert archive.read(f"OEBPS/media/{name}") == _PNG
         page = archive.read("OEBPS/ch01.xhtml").decode()
         assert f'src="media/{quote(name)}"' in page
     result = _audit(epub, media_root, md)
@@ -233,7 +239,7 @@ def test_html_figure_and_placeholder_keep_encoded_identity(
     )
     rewritten, media, dropped = collect_media(md, media_root)
     assert dropped == []
-    assert dict(media) == {"media/中文.png": b"PNG", "media/%41.png": b"PNG"}
+    assert dict(media) == {"media/中文.png": _PNG, "media/%41.png": _PNG}
     assert "media/%2541.png" in rewritten
     assert "media/%E4%B8%AD%E6%96%87.png" in rewritten
 

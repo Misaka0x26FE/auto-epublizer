@@ -433,6 +433,153 @@ def test_load_document_pdf_embedded_images(tmp_path: Path) -> None:
     assert i_before < i_img < i_after
 
 
+@pytest.mark.parametrize(
+    "cs_name",
+    [
+        "DeviceN(1,DeviceCMYK,Black)",
+        "Separation(DeviceCMYK,Black)",
+        "ICCBased(RGB,Generic RGB Profile)",
+        "Indexed(16,DeviceCMYK)",
+        "Indexed(255,ICCBased(RGB,Adobe RGB (1998)))",
+        "DeviceCMYK",
+    ],
+)
+def test_extract_embedded_images_renders_nonstandard_colorspaces(
+    tmp_path: Path, cs_name: str
+) -> None:
+    """嵌套 Indexed／CMYK／专色／ICC 原始流不能直接当普通图片写盘。"""
+    import fitz
+
+    from auto_epublizer.ingest.images import extract_embedded_images
+
+    class FakePixmap:
+        def save(self, path: str) -> None:
+            Path(path).write_bytes(b"rendered-png")
+
+    class FakePage:
+        number = 0
+        rect = fitz.Rect(0, 0, 100, 100)
+
+        def get_images(self, full: bool = False):
+            return [(7, 0, 48, 48, 8, "DeviceN", "DeviceCMYK", "R7", "DCTDecode", 0)]
+
+        def get_image_rects(self, xref: int):
+            return [fitz.Rect(10, 10, 58, 58)]
+
+        def get_pixmap(self, **kwargs):
+            return FakePixmap()
+
+    class FakeDoc:
+        def extract_image(self, xref: int):
+            return {
+                "image": b"raw-jpeg",
+                "ext": "jpeg",
+                "width": 48,
+                "height": 48,
+                "cs-name": cs_name,
+            }
+
+    records = []
+    media_dir = tmp_path / "media"
+    blocks = extract_embedded_images(FakeDoc(), FakePage(), records=records, media_dir=media_dir)
+
+    assert len(blocks) == 1
+    assert blocks[0]["file"] == "media/p001-img01.png"
+    assert (media_dir / "p001-img01.png").read_bytes() == b"rendered-png"
+
+
+def test_extract_embedded_images_keeps_raw_rgb_bytes(tmp_path: Path) -> None:
+    """普通 RGB 图仍保留原始压缩字节，避免无谓重编码。"""
+    import fitz
+
+    from auto_epublizer.ingest.images import extract_embedded_images
+
+    class FakePage:
+        number = 0
+        rect = fitz.Rect(0, 0, 100, 100)
+
+        def get_images(self, full: bool = False):
+            return [(8, 0, 48, 48, 8, "DeviceRGB", "DeviceRGB", "R8", "DCTDecode", 0)]
+
+        def get_image_rects(self, xref: int):
+            return [fitz.Rect(10, 10, 58, 58)]
+
+        def get_pixmap(self, **kwargs):  # pragma: no cover - 普通 RGB 不应渲染
+            raise AssertionError("ordinary RGB image must not be rendered")
+
+    class FakeDoc:
+        def extract_image(self, xref: int):
+            return {
+                "image": b"raw-rgb-jpeg",
+                "ext": "jpeg",
+                "width": 48,
+                "height": 48,
+                "cs-name": "DeviceRGB",
+            }
+
+    records = []
+    media_dir = tmp_path / "media"
+    blocks = extract_embedded_images(FakeDoc(), FakePage(), records=records, media_dir=media_dir)
+
+    assert blocks[0]["file"] == "media/p001-img01.jpeg"
+    assert (media_dir / "p001-img01.jpeg").read_bytes() == b"raw-rgb-jpeg"
+
+
+def test_extract_embedded_images_renders_transparent_draw_state(tmp_path: Path) -> None:
+    """页面 ExtGState 的 ca<1 必须走页面渲染，不能把 40% 标志写成纯黑。"""
+    import fitz
+
+    from auto_epublizer.ingest.images import extract_embedded_images
+
+    class FakePixmap:
+        def save(self, path: str) -> None:
+            Path(path).write_bytes(b"composited-png")
+
+    class FakePage:
+        number = 0
+        xref = 4
+        rect = fitz.Rect(0, 0, 100, 100)
+
+        def get_images(self, full: bool = False):
+            return [(8, 0, 48, 48, 8, "DeviceRGB", "DeviceRGB", "R8", "DCTDecode", 0)]
+
+        def get_image_rects(self, xref: int):
+            return [fitz.Rect(10, 10, 58, 58)]
+
+        def get_xobjects(self):
+            return []
+
+        def get_image_info(self, xrefs: bool = False):
+            return [{"xref": 8, "has-mask": False}]
+
+        def get_pixmap(self, **kwargs):
+            assert kwargs["alpha"] is False
+            return FakePixmap()
+
+    class FakeDoc:
+        def extract_image(self, xref: int):
+            return {
+                "image": b"raw-rgb",
+                "ext": "png",
+                "width": 48,
+                "height": 48,
+                "cs-name": "DeviceRGB",
+            }
+
+        def xref_get_key(self, owner: int, key: str):
+            assert key == "Resources/ExtGState"
+            return "dict", "<</GS0 9 0 R>>"
+
+        def xref_object(self, xref: int):
+            return "<< /Type /ExtGState /ca .399994 /CA .399994 >>"
+
+    records = []
+    media_dir = tmp_path / "media"
+    blocks = extract_embedded_images(FakeDoc(), FakePage(), records=records, media_dir=media_dir)
+    assert blocks[0]["file"] == "media/p001-img01.png"
+    assert (media_dir / "p001-img01.png").read_bytes() == b"composited-png"
+
+
 def test_load_document_pdf_full_page_image_route(tmp_path: Path) -> None:
     """整页图版路由：图占满页且文字极少 → 渲染整页（method=full_page）。"""
     import fitz

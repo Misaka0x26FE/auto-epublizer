@@ -90,6 +90,19 @@ class QaResult:
     # 译文卫生（#85/#93）：候选只作可见性，不阻断放行
     hygiene_candidates: int = 0
     hygiene_cross_page: int = 0
+    # 窄屏真实渲染门（issue #109）：仅显式 --viewport 时运行；未运行不等于通过。
+    viewport_checked: bool = False
+    viewport_ok: bool = True
+    viewport_widths: list[int] = field(default_factory=list)
+    viewport_findings: list[dict[str, Any]] = field(default_factory=list)
+    # 源页→structured 覆盖：缺页/重页硬阻断，块级差异只作候选。
+    source_coverage: dict[str, Any] = field(default_factory=dict)
+    # 源注清点：未登记／候选未处置是硬缺陷；无正证据时保持 unknown。
+    note_inventory: dict[str, Any] = field(default_factory=dict)
+    # 索引↔正文/页码对账：越界页码/策略冲突硬阻断，标签未命中只报候选。
+    index_audit: dict[str, Any] = field(default_factory=dict)
+    # 语义对齐候选：重复/照抄/数字矛盾只报候选，不替代 agent 审校。
+    semantic_audit: dict[str, Any] = field(default_factory=dict)
     # B2 报告失效证据链：生成时刻的产物摘要 + 被审计成品路径（status/ledger 据此判过期）
     artifacts_digest: str = ""
     artifacts_epub: str = ""
@@ -140,6 +153,11 @@ def generate_report(
     software_detail: str = "",
     rights_present: bool = False,
     hygiene: dict[str, Any] | None = None,
+    viewport: dict[str, Any] | None = None,
+    source_coverage: dict[str, Any] | None = None,
+    note_inventory: dict[str, Any] | None = None,
+    index_audit: dict[str, Any] | None = None,
+    semantic_audit: dict[str, Any] | None = None,
 ) -> QaResult:
     """聚合 G0–G4 + 溯源审计生成放行报告。
 
@@ -218,6 +236,10 @@ def generate_report(
     notes_missing = list((notes_audit or {}).get("missing") or [])
     notes_ok = not notes_findings
     # 注文语言候选：有登记注文时必须完成逐条处置；not_run/stale 都算未闭合。
+    viewport_data = viewport or {}
+    viewport_checked = bool(viewport_data)
+    viewport_findings = list(viewport_data.get("findings") or [])
+    viewport_ok = not viewport_checked or bool(viewport_data.get("ok")) and not viewport_findings
     review_notes = notes_review or {}
     notes_review_applicable = bool(review_notes.get("applicable"))
     notes_review_open = int(review_notes.get("open") or 0) if notes_review_applicable else 0
@@ -263,6 +285,7 @@ def generate_report(
         and prov_ok
         and notes_ok
         and notes_review_open == 0
+        and viewport_ok
     )
     if released:
         reason = "ok"
@@ -282,6 +305,8 @@ def generate_report(
         reason = "notes_open"
     elif notes_review_open:
         reason = "notes_review_open"
+    elif not viewport_ok:
+        reason = "viewport_failed"
     elif not audit.ok:
         reason = "audit_failed"
     elif catalog_unresolved_open:
@@ -371,6 +396,14 @@ def generate_report(
         rights_present=rights_present,
         hygiene_candidates=int((hygiene or {}).get("candidates") or 0),
         hygiene_cross_page=int((hygiene or {}).get("cross_page") or 0),
+        viewport_checked=viewport_checked,
+        viewport_ok=viewport_ok,
+        viewport_widths=list(viewport_data.get("widths") or []),
+        viewport_findings=viewport_findings,
+        source_coverage=dict(source_coverage or {}),
+        note_inventory=dict(note_inventory or {}),
+        index_audit=dict(index_audit or {}),
+        semantic_audit=dict(semantic_audit or {}),
         errata_total=int((errata or {}).get("total") or 0),
         errata_confirmed=int((errata or {}).get("confirmed") or 0),
         errata_stale=int((errata or {}).get("stale") or 0),

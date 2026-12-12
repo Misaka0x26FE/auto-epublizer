@@ -670,6 +670,8 @@ def audit_epub(
             result.add("error", "E_OPF_MISSING", f"OPF 缺失：{opf_path}")
             return result
         opf = zf.read(opf_path).decode("utf-8")
+        language_match = re.search(r"<dc:language>\s*([^<]+)</dc:language>", opf)
+        package_language = language_match.group(1).strip().lower() if language_match else ""
         manifest_hrefs = set(re.findall(r'<item[^>]+href="([^"]+)"', opf))
         spine_idrefs = set(re.findall(r'<itemref[^>]+idref="([^"]+)"', opf))
         manifest_ids = set(re.findall(r'<item[^>]+id="([^"]+)"', opf))
@@ -917,6 +919,23 @@ def audit_epub(
             if not name.endswith(".xhtml") or name.endswith(("nav.xhtml", "landmarks.xhtml")):
                 continue
             content = zf.read(name).decode("utf-8")
+            if package_language.startswith(("zh", "ja")):
+                try:
+                    xhtml_root = ET.fromstring(content)
+                except ET.ParseError:
+                    xhtml_root = None
+                if xhtml_root is not None:
+                    for element in xhtml_root.iter():
+                        if element.tag.rsplit("}", 1)[-1] not in {"em", "i"}:
+                            continue
+                        text = "".join(element.itertext()).strip()
+                        if _CJK_ONE_RE.search(text):
+                            result.add(
+                                "warning",
+                                "W_CJK_EMPHASIS",
+                                f"CJK 文本使用斜体强调（应按语种改为非斜体）：{name}（{text[:40]}）",
+                            )
+                            break
             _layout_candidates(result, name, content)
             _punctuation_candidates(
                 result,
@@ -1073,5 +1092,18 @@ def audit_epub(
                     "W_IMG_UNCOMPRESSED",
                     f"图片过大（{item.file_size // 1024}KB，建议压缩）：{item.filename}",
                 )
+
+    # 14. 成品媒体色彩质量（issue #110）：与来源类型无关，CMYK／畸形 ICC／
+    # 非 sRGB ICC／>8 bit／解码失败都必须阻断，不能只查“文件存在”。
+    from .media import audit_media_colorspace
+
+    media_audit = audit_media_colorspace(path)
+    for finding in media_audit["findings"]:
+        result.add(
+            "warning" if str(finding["code"]).startswith("W_") else "error",
+            str(finding["code"]),
+            f"{finding['message']}：{finding.get('file') or path}",
+            data={"file": finding.get("file", ""), "scope": "epub_media"},
+        )
 
     return result

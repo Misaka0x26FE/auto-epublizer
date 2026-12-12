@@ -35,6 +35,13 @@ def test_any_text_renders_well_formed_xhtml(text: str) -> None:
     assert markdown_to_xhtml(text) == html, "同一输入的渲染必须确定"
 
 
+def test_unclosed_raw_html_tag_is_escaped() -> None:
+    html = markdown_to_xhtml("<A>")
+    root = ET.fromstring(ROOT + html + "</root>")
+    assert root.find(".//A") is None
+    assert "&lt;A&gt;" in html or "&lt;A&gt;" in "".join(root.itertext())
+
+
 @settings(max_examples=60, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(CODE_TEXT)
 def test_code_span_keeps_literal_content(literal: str) -> None:
