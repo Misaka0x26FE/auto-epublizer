@@ -1560,7 +1560,7 @@ def align_apply(
 @app.command()
 def hygiene(
     unit: str | None = typer.Option(None, "--unit", help="只扫描指定单元（缺省全部）"),
-    review: bool = typer.Option(False, "--review", help="附上 hygiene-review.jsonl 的处置汇总"),
+    review: bool = typer.Option(False, "--review", help="附上逐条处置骨架与 hygiene-review.jsonl 汇总"),
     workspace: str | None = typer.Option(None, "--workspace", help="工作区目录"),
     config: str | None = typer.Option(None, "--config", help="配置文件路径"),
 ) -> None:
@@ -1569,9 +1569,11 @@ def hygiene(
         store = _store_from(workspace, load_config(config or _CONFIG_PATH))
         result = orch.hygiene_scan(store, unit_id=unit)
         if review:
-            from .hygiene_review import summarize
+            from .hygiene_review import collect, summarize
 
-            result["review"] = summarize(store, unit_id=unit)
+            collected = collect(store, unit_id=unit)
+            result["review"] = summarize(store, unit_id=unit, collected=collected)
+            result["review"]["entries"] = collected["entries"]
     except (ValueError, OSError, typer.BadParameter) as e:
         _command_error(e, json_output=True)
     _emit_json(json.dumps(result, ensure_ascii=False, indent=2))

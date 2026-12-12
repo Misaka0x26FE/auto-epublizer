@@ -80,30 +80,39 @@ def collect(store: RunStore, *, unit_id: str | None = None) -> dict[str, Any]:
         except (TypeError, ValueError):
             block = None
         by_key[(str(row["unit"]), block, str(row["code"]))] = row
-    entries: list[dict[str, Any]] = []
+    entries_by_key: dict[tuple[str, int | None, str], dict[str, Any]] = {}
     for finding in scan["findings"]:
         unit = str(finding.get("unit") or "")
         block = finding.get("block")
         code = str(finding.get("code") or "")
+        key = (unit, block if isinstance(block, int) else None, code)
         text_sha = str(finding.get("block_sha256") or _sha(str(finding.get("context") or "")))
+        existing = entries_by_key.get(key)
+        if existing is not None:
+            # 处置键是 (unit, block, code)；同块同类的多个候选共享一条判断。
+            existing["occurrences"] += 1
+            continue
         entry: dict[str, Any] = {
+            "schema_version": SCHEMA_VERSION,
             "unit": unit,
             "block": block,
             "code": code,
             "text_sha256": text_sha,
             "context": finding.get("context") or "",
+            "occurrences": 1,
             "disposition": None,
             "reason": "",
             "stale": False,
         }
-        matched = by_key.get((unit, block if isinstance(block, int) else None, code))
+        matched = by_key.get(key)
         if matched is not None:
             if matched.get("text_sha256") == text_sha:
                 entry["disposition"] = matched.get("disposition")
                 entry["reason"] = matched.get("reason") or ""
             else:
                 entry["stale"] = True
-        entries.append(entry)
+        entries_by_key[key] = entry
+    entries = list(entries_by_key.values())
     current = {(e["unit"], e["block"], e["code"], e["text_sha256"]) for e in entries}
     stale_keys = {(e["unit"], e["block"], e["code"]) for e in entries if e["stale"]}
     # 候选已不再产生（文本改掉/扫描条件变化）：记 gone，不冒充「未处置」，
@@ -126,10 +135,15 @@ def collect(store: RunStore, *, unit_id: str | None = None) -> dict[str, Any]:
     }
 
 
-def summarize(store: RunStore, *, unit_id: str | None = None) -> dict[str, Any]:
+def summarize(
+    store: RunStore,
+    *,
+    unit_id: str | None = None,
+    collected: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """处置视角：总数/未处置/已闭合/失效。坏文件显式 invalid，不当作通过。"""
     try:
-        data = collect(store, unit_id=unit_id)
+        data = collected if collected is not None else collect(store, unit_id=unit_id)
     except ValueError as exc:
         return {"status": "invalid", "reason": str(exc), "total": 0, "open": 0, "stale": 0}
     entries = data["entries"]
