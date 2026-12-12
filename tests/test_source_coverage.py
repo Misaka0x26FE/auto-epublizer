@@ -174,6 +174,87 @@ def test_source_line_split_after_short_destination_line_is_reflowed(tmp_path: Pa
     ]
 
 
+def test_multiple_source_lines_merge_into_longer_destination_line(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nPrefix Alpha beta gamma delta suffix.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Alpha beta\ngamma delta"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partition = collect_partition(store)
+    assert partition["complete"] is True
+    assert partition["counts"]["unresolved"] == 0
+    assert partition["blocks"][0]["parts"] == [
+        {"unit": unit.id, "start_line": 3, "end_line": 3, "source_lines": [1, 2]}
+    ]
+    assert audit_source_coverage(store)["ok"] is True
+
+
+def test_adjacent_page_blocks_merge_into_longer_destination_line(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nPrefix Alpha beta gamma delta suffix.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    first = data["blocks"][0]
+    first["text"] = "Alpha beta"
+    data["blocks"].append({"type": "text", "text": "gamma delta", "bbox": [1, 1, 2, 2]})
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partition = collect_partition(store)
+    assert partition["complete"] is True
+    assert audit_source_coverage(store)["ok"] is True
+
+
+def test_page_line_merge_does_not_borrow_claimed_destination(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nAlpha beta gamma delta suffix.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"] = [
+        {"type": "text", "text": "Alpha beta gamma delta suffix.", "bbox": [1, 1, 2, 2]},
+        {"type": "text", "text": "Alpha beta", "bbox": [1, 3, 2, 4]},
+        {"type": "text", "text": "gamma delta", "bbox": [1, 5, 2, 6]},
+    ]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partition = collect_partition(store)
+    assert partition["complete"] is False
+    assert partition["counts"]["unresolved"] == 2
+
+
+def test_block_line_merge_does_not_borrow_claimed_destination(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nAlpha beta gamma delta suffix.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"] = [
+        {"type": "text", "text": "Alpha beta gamma delta suffix.", "bbox": [1, 1, 2, 2]},
+        {
+            "type": "text",
+            "text": "Alpha beta\ngamma delta",
+            "bbox": [1, 3, 2, 4],
+        },
+    ]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partition = collect_partition(store)
+    assert partition["complete"] is False
+    assert partition["counts"]["unresolved"] == 2
+
+
 def test_block_reflow_accepts_removed_discretionary_line_end_hyphen(tmp_path: Path) -> None:
     store = _pdf_workspace(tmp_path, pages=1)
     unit = store.load_publication().units[0]
@@ -203,6 +284,105 @@ def test_block_reflow_does_not_drop_hyphen_before_uppercase(tmp_path: Path) -> N
     data["blocks"][0]["text"] = "The Anglo-\nSaxon tradition continued."
     path.write_text(json.dumps(data), encoding="utf-8")
     assert collect_partition(store)["complete"] is False
+
+
+def test_greater_than_without_space_is_literal_table_content(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\n>14,000\n> quoted text\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"] = [
+        {"type": "text", "text": ">14,000", "bbox": [1, 1, 2, 2]},
+        {"type": "text", "text": "quoted text", "bbox": [1, 3, 2, 4]},
+    ]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert collect_partition(store)["complete"] is True
+
+
+def test_catalog_page_exclusion_is_scoped_to_raw_page(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=2)
+    for page_no in (1, 2):
+        path = store.structured_dir / "raw" / f"page-{page_no:03d}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["blocks"].append(
+            {"type": "text", "text": "Map label retained only as image.", "bbox": [1, 1, 2, 2]}
+        )
+        path.write_text(json.dumps(data), encoding="utf-8")
+    (store.preprocessing_dir / "catalog.csv").write_text(
+        "item,kind,status,locator,unit_id,note\n"
+        "Map labels,physical,excluded,page-001.json,,整页地图已作为图片收录\n",
+        encoding="utf-8",
+    )
+    partition = collect_partition(store)
+    assert partition["complete"] is False
+    assert partition["counts"]["noise"] == 2
+    assert partition["counts"]["unresolved"] == 1
+
+
+def test_scoped_noise_does_not_steal_body_occurrence(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=2)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nRepeated map label.\n",
+        encoding="utf-8",
+    )
+    for page_no in (1, 2):
+        path = store.structured_dir / "raw" / f"page-{page_no:03d}.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["blocks"] = [{"type": "text", "text": "Repeated map label.", "bbox": [1, 1, 2, 2]}]
+        path.write_text(json.dumps(data), encoding="utf-8")
+    (store.preprocessing_dir / "catalog.csv").write_text(
+        "item,kind,status,locator,unit_id,note\n"
+        "Map label,physical,excluded,page-001.json,,地图页文字\n",
+        encoding="utf-8",
+    )
+    partition = collect_partition(store)
+    assert partition["complete"] is True
+    assert partition["counts"]["body"] == 1
+    assert partition["counts"]["noise"] == 1
+
+
+def test_catalog_block_exclusion_is_scoped_to_raw_block(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"] = [
+        {"type": "text", "text": "Running head", "bbox": [1, 1, 2, 2]},
+        {"type": "text", "text": "Real body line.", "bbox": [1, 3, 2, 4]},
+    ]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    (store.preprocessing_dir / "catalog.csv").write_text(
+        "item,kind,status,locator,unit_id,note\n"
+        "Running head,physical,excluded,page-001.json#block-1,,页眉块\n",
+        encoding="utf-8",
+    )
+    partition = collect_partition(store)
+    assert partition["complete"] is False
+    assert partition["counts"]["noise"] == 1
+    assert partition["counts"]["unresolved"] == 1
+
+
+def test_structured_list_and_emphasis_markup_are_not_source_content(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\n- *1885–1994*\n- `Alpha beta`\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"] = [
+        {"type": "text", "text": "1885–1994", "bbox": [1, 1, 2, 2]},
+        {"type": "text", "text": "Alpha beta", "bbox": [1, 3, 2, 4]},
+    ]
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partition = collect_partition(store)
+    assert partition["complete"] is True
+    assert audit_source_coverage(store)["ok"] is True
 
 
 def test_unicode_compatibility_and_soft_hyphen_are_identity_normalizations(tmp_path: Path) -> None:

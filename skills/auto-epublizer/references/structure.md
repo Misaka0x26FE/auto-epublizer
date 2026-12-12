@@ -1,4 +1,4 @@
-<!-- i18n: source=structure.zh.md sha256=f556b49c6d1bb5b11447a083d90b8a938e80e20b5aeab65cf72ca05d4c440c33 -->
+<!-- i18n: source=structure.zh.md sha256=e9cbf2a880f6d90ce17ab671f179a96fc420b3bad61dc7b31448c9864400857f -->
 > **English** | [中文](structure.zh.md)
 
 # Structure (four-layer structural rebuild + provenance)
@@ -144,6 +144,8 @@ Columns are `item,kind,status,locator,unit_id,note`. kind accepts toc/figure/tab
 | unresolved | Await verification; do not guess missing content | Blocks release |
 
 blank always requires locator; except for unresolved, note must record verification evidence. `repairs.jsonl.evidence` must be an existing workspace-relative file (e.g. `structured/body/ch01.md`); paths and symlinks escaping the workspace are errors.
+
+For source-line partitioning, an `excluded`/`absent` row may scope the exclusion with exact locator tokens: `page-014.json` excludes every text line on that raw page, and `page-014.json#block-1` excludes one raw block. Separate multiple tokens with `|`. Scoped exclusions are evaluated before exact-text matching, so an excluded map label or running head cannot consume the body occurrence. Use these tokens only after source-page verification; the ordinary `item` text rule remains global.
 
 Column-order reading, complex-table shape preservation, and dedicated footnote/endnote
 extraction are complex PDF scenarios and are currently future extension points; basic

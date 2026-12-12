@@ -36,7 +36,12 @@ _HEADING_RE = re.compile(r"^#{1,6}\s+")
 _ANCHOR_RE = re.compile(r"\[\]\{#[^}]*\}")
 _SPAN_ONLY_RE = re.compile(r"^:::\s*(\{[^}]*\})?\s*$")
 _IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_QUOTE_RE = re.compile(r"^>\s?")
+_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_LIST_RE = re.compile(r"^[-+*]\s+")
+_INLINE_CODE_RE = re.compile(r"(`+)(.*?)\1")
+_ASTERISK_EMPHASIS_RE = re.compile(r"\*{1,3}(?=\S)(.+?)(?<=\S)\*{1,3}")
+_UNDERSCORE_EMPHASIS_RE = re.compile(r"(?<!\w)_{1,3}(?=\S)(.+?)(?<=\S)_{1,3}(?!\w)")
+_QUOTE_RE = re.compile(r"^>\s+")
 _FOLIO_RE = re.compile(r"(?:[0-9]{1,5}|[ivxlcdm]{1,8})", re.I)
 _TASK_FILE = "source-tasks.json"
 
@@ -146,8 +151,13 @@ def _dest_text(line: str) -> str:
     text = line.strip()
     text = _HEADING_RE.sub("", text)
     text = _QUOTE_RE.sub("", text)
+    text = _LIST_RE.sub("", text)
     text = _ANCHOR_RE.sub("", text)
     text = _IMAGE_RE.sub("", text)
+    text = _LINK_RE.sub(r"\1", text)
+    text = _INLINE_CODE_RE.sub(r"\2", text)
+    text = _ASTERISK_EMPHASIS_RE.sub(r"\1", text)
+    text = _UNDERSCORE_EMPHASIS_RE.sub(r"\1", text)
     return text.strip()
 
 
@@ -223,14 +233,28 @@ def _destination_lines(store: RunStore) -> list[dict[str, Any]]:
     return items
 
 
-def _noise_texts(store: RunStore) -> set[str]:
-    """只有 catalog 明确 excluded/absent 且写明理由的文本才算已批准噪声。"""
+def _noise_rules(store: RunStore) -> tuple[set[str], set[str], set[tuple[str, int]]]:
+    """返回 catalog 批准的精确文本、raw 页与 raw 块作用域噪声。"""
     rows = read_catalog(store) or []
-    return {
-        _norm(str(row.get("item") or ""))
-        for row in rows
-        if row.get("status") in ("excluded", "absent") and str(row.get("note") or "").strip()
-    }
+    texts: set[str] = set()
+    pages: set[str] = set()
+    blocks: set[tuple[str, int]] = set()
+    for row in rows:
+        if (
+            row.get("status") not in ("excluded", "absent")
+            or not str(row.get("note") or "").strip()
+        ):
+            continue
+        item = _norm(str(row.get("item") or ""))
+        if item:
+            texts.add(item)
+        for token in re.split(r"[|,]\s*", str(row.get("locator") or "")):
+            if re.fullmatch(r"page-\d+\.json", token):
+                pages.add(token)
+            match = re.fullmatch(r"(page-\d+\.json)#block-(\d+)", token)
+            if match:
+                blocks.add((match.group(1), int(match.group(2))))
+    return texts, pages, blocks
 
 
 def _cleanup_candidates(
@@ -423,6 +447,23 @@ def _claim_reflowed_blocks(
                             if position == bounds[first][0] and end == bounds[last][1]:
                                 matches.append((first, touched, destinations[first]))
             if not matches:
+                if len(source_run) >= 2 and len(norm) >= 12:
+                    partial = [
+                        (index, item)
+                        for index, item in enumerate(destinations)
+                        if index not in claimed and norm in item["norm"]
+                    ]
+                    if len(partial) == 1:
+                        destination_index, destination = partial[0]
+                        claimed.add(destination_index)
+                        for row in source_run:
+                            row["destination"] = destination["kind"]
+                            row["unit"] = destination["unit"]
+                            row["line"] = destination["line"]
+                            row["end_line"] = destination["line"]
+                            row["reflowed"] = True
+                            counts["unresolved"] -= 1
+                            counts[destination["kind"]] += 1
                 continue
             _first, touched, destination = min(matches, key=lambda match: match[0])
             for index in touched:
@@ -437,11 +478,57 @@ def _claim_reflowed_blocks(
                 counts[destination["kind"]] += 1
 
 
+def _claim_page_line_merges(
+    entries: list[dict[str, Any]],
+    destinations: list[dict[str, Any]],
+    claimed: set[int],
+    counts: dict[str, int],
+) -> None:
+    """同页相邻源块被并入单一目标行时，按完整原文唯一包含关系对位。"""
+    by_page: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for entry in entries:
+        by_page[entry["raw_file"]].append(entry)
+    for rows in by_page.values():
+        runs: list[list[dict[str, Any]]] = []
+        current: list[dict[str, Any]] = []
+        for row in rows:
+            if row["destination"] == "unresolved":
+                current.append(row)
+            elif current:
+                runs.append(current)
+                current = []
+        if current:
+            runs.append(current)
+        for source_run in runs:
+            if len(source_run) < 2:
+                continue
+            norm = "".join(row["norm"] for row in source_run)
+            if len(norm) < 12:
+                continue
+            matches = [
+                (index, item)
+                for index, item in enumerate(destinations)
+                if index not in claimed and norm in item["norm"]
+            ]
+            if len(matches) != 1:
+                continue
+            destination_index, destination = matches[0]
+            claimed.add(destination_index)
+            for row in source_run:
+                row["destination"] = destination["kind"]
+                row["unit"] = destination["unit"]
+                row["line"] = destination["line"]
+                row["end_line"] = destination["line"]
+                row["reflowed"] = True
+                counts["unresolved"] -= 1
+                counts[destination["kind"]] += 1
+
+
 def collect_partition(store: RunStore) -> dict[str, Any]:
     """逐行分区账本；默认只读，任务快照由调用方显式保存。"""
     source, digests, reason = _source_lines(store.structured_dir / "raw")
     destinations = _destination_lines(store)
-    noise = _noise_texts(store)
+    noise, noise_pages, noise_blocks = _noise_rules(store)
     if reason is not None:
         return {
             "status": "unknown",
@@ -465,8 +552,13 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
     counts = {"body": 0, "note": 0, "noise": 0, "unresolved": 0}
     for item in source:
         destination: dict[str, Any] | None = None
+        scoped_noise = (
+            item["raw_file"] in noise_pages or (item["raw_file"], item["block"]) in noise_blocks
+        )
         queue = queues.get(item["norm"])
-        if queue:
+        if scoped_noise:
+            counts["noise"] += 1
+        elif queue:
             index = queue.popleft()
             destination = destinations[index]
             claimed.add(index)
@@ -489,7 +581,7 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
                 "destination": (
                     destination["kind"]
                     if destination
-                    else ("noise" if item["norm"] in noise else "unresolved")
+                    else ("noise" if scoped_noise or item["norm"] in noise else "unresolved")
                 ),
                 **(
                     {"unit": destination["unit"], "line": destination["line"]}
@@ -500,6 +592,7 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
         )
 
     _claim_reflowed_blocks(entries, destinations, claimed, counts)
+    _claim_page_line_merges(entries, destinations, claimed, counts)
 
     # 跨块拆合：按块给出「源行 → 目标行区间」，coverage 只统计有去向的行。
     by_block: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
@@ -509,15 +602,20 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
     for (raw_file, block), rows in sorted(by_block.items()):
         matched = [row for row in rows if "unit" in row]
         parts: list[dict[str, Any]] = []
+        last_reflowed = False
         for position, row in enumerate(rows, start=1):
             if "unit" not in row:
+                last_reflowed = False
                 continue
             last = parts[-1] if parts else None
             end_line = row.get("end_line", row["line"])
             if (
                 last is not None
                 and last["unit"] == row["unit"]
-                and row["line"] == last["end_line"] + 1
+                and (
+                    row["line"] == last["end_line"] + 1
+                    or (row["line"] == last["end_line"] and row.get("reflowed") and last_reflowed)
+                )
             ):
                 last["end_line"] = max(last["end_line"], end_line)
                 last["source_lines"].append(position)
@@ -530,6 +628,7 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
                         "source_lines": [position],
                     }
                 )
+            last_reflowed = bool(row.get("reflowed"))
         blocks.append(
             {
                 "raw_file": raw_file,

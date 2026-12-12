@@ -118,5 +118,7 @@ structured/
 
 blank 的 locator 始终必填；除 unresolved 外还须 note 记录核证依据。`repairs.jsonl.evidence` 必须为存在的工作区相对文件路径（如 `structured/body/ch01.md`），路径或符号链接越出工作区均报错。
 
+源行分区还支持 `excluded`/`absent` 行的精确作用域定位：`page-014.json` 排除该 raw 页的全部文本行，`page-014.json#block-1` 排除单个 raw 块；多个定位用 `|` 分隔。作用域排除先于精确文本匹配，避免已排除的地图文字或书眉占用正文中的同文出现。仅在回源核证后使用这些定位；普通 `item` 文本规则仍是全局匹配。
+
 分栏阅读顺序、复杂表格保形、脚注/尾注专项提取是复杂 PDF 场景，当前为后续扩展点；
 基础四层归类 + 页眉页脚/页码剔除已实现。
