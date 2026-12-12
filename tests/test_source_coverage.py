@@ -370,7 +370,7 @@ def test_structured_list_and_emphasis_markup_are_not_source_content(tmp_path: Pa
     store = _pdf_workspace(tmp_path, pages=1)
     unit = store.load_publication().units[0]
     (store.structured_dir / unit.meta["rel_path"]).write_text(
-        "# Book\n\n- *1885–1994*\n- `Alpha beta`\n",
+        "# Book\n\n- *1885–1994*\n- `Alpha beta`\n- [Linked source](https://example.test)\n- _Underscore source_\n",
         encoding="utf-8",
     )
     path = store.structured_dir / "raw" / "page-001.json"
@@ -378,6 +378,8 @@ def test_structured_list_and_emphasis_markup_are_not_source_content(tmp_path: Pa
     data["blocks"] = [
         {"type": "text", "text": "1885–1994", "bbox": [1, 1, 2, 2]},
         {"type": "text", "text": "Alpha beta", "bbox": [1, 3, 2, 4]},
+        {"type": "text", "text": "Linked source", "bbox": [1, 5, 2, 6]},
+        {"type": "text", "text": "Underscore source", "bbox": [1, 7, 2, 8]},
     ]
     path.write_text(json.dumps(data), encoding="utf-8")
     partition = collect_partition(store)
