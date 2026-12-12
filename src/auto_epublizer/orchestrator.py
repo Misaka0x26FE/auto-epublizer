@@ -17,12 +17,13 @@ from pathlib import Path
 from typing import Any
 
 from auto_common.config import Config
+from auto_common.markdown import markdown_chunks
 from auto_common.workspace import RunStore, init_workspace, read_json
 from auto_translator.translation.align import read_align
 
 from . import __version__
 from .build import build_epub, collect_media, subheading_anchors
-from .build.html import render_document, slug_file
+from .build.html import plain_label, render_document, slug_file
 from .ingest import load_document
 from .preprocess.artifacts import read_catalog, read_repairs
 from .qa import (
@@ -2166,12 +2167,26 @@ def _title_match(a: str, b: str) -> bool:
     return len(short) >= 4 and short in long
 
 
+def _heading_labels(md: Any) -> list[str]:
+    """提取 Markdown 标题的源语言规范化标签；围栏代码中的假标题不计。"""
+    labels: list[str] = []
+    for kind, chunk in markdown_chunks(str(md or "")):
+        if kind != "text":
+            continue
+        for line in chunk.splitlines():
+            match = re.match(r"^\s{0,3}#{1,6}[ \t]+(.*)$", line)
+            if match:
+                labels.append(_norm_title(plain_label(match.group(1))))
+    return [label for label in labels if label]
+
+
 def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> list[str]:
-    """facts 源 TOC vs 单元标题 + 单元内锚点对账（postprocessing-spec §2.3 W_TOC_MISSING）。
+    """facts 源 TOC vs 源单元标题 + 单元内锚点对账（postprocessing-spec §2.3 W_TOC_MISSING）。
 
     升级（#16 S-B）：在**源文语言空间**把源书签映射到 ``unit`` 或 ``unit#anchor``（按标题
     规范化后全等/子串），只有真正映射不上的才计入缺失——使告警反映**真实覆盖缺口**，而非
-    「书签数 vs 单元数」的量差。标题空间的锚点标签来自 structured/ 的 level≥2 子标题。
+    「书签数 vs 单元数」的量差。#104：单元/锚点标签优先读 structured/ 源标题与 align 的
+    ``src`` 标题；publication 的已译标题只作最后回退，不再让标题本地化制造假缺失。
     页码兜底未实现：EPUB 源无页码、PDF 单元级页码范围未提供，退化为标题匹配（见
     docs/plans/2026-10-04-backlog-three-items.md §1.4 S-B 设计约束 2）。
     """
@@ -2185,6 +2200,7 @@ def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> l
     toc = (facts.get("source") or {}).get("toc") or []
     labels: list[str] = []
     for e in entries:
+        # publication 标题可能已本地化；保留作回退，但源标题优先。
         labels.append(_norm_title(e.get("title")))
         rel = e.get("rel_path") or ""
         md_path = store.structured_dir / rel if rel else None
@@ -2193,7 +2209,16 @@ def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> l
                 md = md_path.read_text(encoding="utf-8")
             except OSError:
                 md = ""
-            labels.extend(_norm_title(a.get("title")) for a in subheading_anchors(md, e["id"]))
+            labels.extend(_heading_labels(md))
+        align_path = store.unit_align_path(str(e.get("id") or ""))
+        if align_path.is_file():
+            try:
+                rows = read_align(align_path)
+            except (OSError, ValueError, json.JSONDecodeError):
+                rows = []
+            for row in rows:
+                if isinstance(row, dict):
+                    labels.extend(_heading_labels(row.get("src")))
     labels = [x for x in labels if x]
     missing: list[str] = []
     for item in toc:
