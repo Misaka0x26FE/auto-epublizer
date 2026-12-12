@@ -1,4 +1,4 @@
-<!-- i18n: source=quality-gates-20261212.zh.md sha256=62c017b1c683e75c783225644c613f69610ad7840447afe413584ef64b37e67f -->
+<!-- i18n: source=quality-gates-20261212.zh.md sha256=49c0a63218fcfe66c8b7a9c6d304ef4cd373bee01c994b4b612e766df003945f -->
 > **English** | [中文](quality-gates-20261212.zh.md)
 
 # Product quality gates (2026-12-12)
@@ -58,16 +58,21 @@ uv run ruff check src tests template/work-root/docs
 uv run ruff format --check src tests template/work-root/docs
 uv run pytest -q tests/test_source_coverage.py tests/test_note_inventory_gate.py \
   tests/test_index_audit.py tests/test_semantic_audit.py tests/test_media_quality.py \
-  tests/test_viewport.py tests/test_pdf_stale.py tests/test_cover.py tests/test_work_root_tools.py
+  tests/test_viewport.py tests/test_pdf_stale.py tests/test_pdfdiagnostics.py tests/test_pdftoc.py \
+  tests/test_cover.py tests/test_work_root_tools.py
 ```
 
 Negative fixtures cover deleted raw pages, duplicate/invalid page numbers, lost source lines,
 catalog-approved noise, OCR replacement characters, omitted/undisposed note candidates, index
 range/policy failures, ragged tables, CMYK/ICC/depth/decode failures, narrow-viewport overflow/CJK
 italics, stale PDFs, cover byte drift, missing version notes, stale audit/README, stale reading
-logs and unit-ID substring false matches. Valid sRGB ICC fixtures (desc/mluc) prevent false
-“malformed profile” failures. Semantic candidates are aggregated per unit with a total and at most
-20 samples, keeping row-level noise from overwhelming the report.
+logs and unit-ID substring false matches. Source-partition regressions also cover block-level
+split/merge reflow, Unicode compatibility forms, soft hyphens and discretionary line-end
+hyphens. PDF diagnostics cover Type3 font
+metrics, hanging CJK closing punctuation, unique top-level disambiguation for duplicate flat-TOC
+labels, and explicit original-page warnings for source-only `§` rows. Valid sRGB ICC fixtures
+(desc/mluc) prevent false “malformed profile” failures. Semantic candidates are aggregated per unit
+with a total and at most 20 samples, keeping row-level noise from overwhelming the report.
 
 ## 4. Local library verification (2026-12-12)
 
@@ -89,7 +94,32 @@ logs and unit-ID substring false matches. Valid sRGB ICC fixtures (desc/mluc) pr
   consistency with no stale derived-PDF finding, while source-line and note-candidate gaps
   block release. Original workspaces were not modified.
 
-## 5. Boundaries
+## 5. Library remediation and open items (2026-12-12)
+
+- **Indexes**: all 35 workspaces missing a page policy now declare
+  `preprocessing/page_numbers.csv`, and every repeated `audit_index` returns `ok=true`.
+  The Cambridge source PDF has no index, so it is recorded as `Index=absent`; its TOC drops
+  the nonexistent index row and uses the nav-consistent “References” title. No index unit was
+  invented.
+- **Semantic tables**: ragged rows in Auschwitz, Industrialisation, Nazi ch07 and Stalinism
+  were repaired from source and rebuilt; direct semantic audits return `ok=true`.
+- **Derived PDFs**: all 10 were strictly regenerated from current EPUBs and pass
+  `pdf-verify`; manifest schema, PDF/EPUB SHA, byte counts and page counts match. Tamozhennaya's
+  80 source-only `§` rows retain printed page numbers, display `[原版页码]` in the product and
+  emit `W_PDF_TOC_ORIGINAL_ONLY` rather than guessing a chapter-start page.
+- **Note candidates**: all 58 missing/stale workspaces were regenerated. The remediation keeps
+  2,363 non-note dispositions backed by unit type or raw page-number evidence. It withdraws
+  393 candidates bound only by same-unit/same-label guesses, plus 4,410 non-note decisions based
+  only on chapter/appendix/preface type. There remain 24,223 pending candidates with a per-item evidence
+  ledger; 14,376 can be located to a raw line. Seventeen workspaces still lack
+  `structured/notes.json`; note-graph mismatches are zero.
+- **Source coverage**: exact mapping now covers block-level split/merge reflow, Unicode
+  compatibility forms, soft hyphens and discretionary line-end hyphens, retaining the full
+  destination-line range for one source line. Remaining rows still carry page/block/span
+  evidence for source-page adjudication. Parliamentary Socialism has no raw-page evidence, and
+  Slave Labor lacks raw pages 99–347; both remain explicit failures.
+
+## 6. Boundaries
 
 This layer turns “the agent remembered” into “recomputable, locatable and blocking”. It does not
 prove the right edition was selected, every OCR character is correct, translation semantics are

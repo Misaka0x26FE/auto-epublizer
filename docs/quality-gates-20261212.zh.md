@@ -54,12 +54,15 @@ uv run ruff check src tests template/work-root/docs
 uv run ruff format --check src tests template/work-root/docs
 uv run pytest -q tests/test_source_coverage.py tests/test_note_inventory_gate.py \
   tests/test_index_audit.py tests/test_semantic_audit.py tests/test_media_quality.py \
-  tests/test_viewport.py tests/test_pdf_stale.py tests/test_cover.py tests/test_work_root_tools.py
+  tests/test_viewport.py tests/test_pdf_stale.py tests/test_pdfdiagnostics.py tests/test_pdftoc.py \
+  tests/test_cover.py tests/test_work_root_tools.py
 ```
 
 负向样本覆盖：删 raw 页、重复页号、非法页号、源行丢失、catalog 批准噪声、OCR 替换字、
 漏候选/未处置候选、索引越界/缺页码政策、表格行宽、CMYK/ICC/位深/解码、窄屏溢出/CJK 斜体、
 陈旧 PDF、封面字节漂移、缺版本说明、旧审计/README、旧阅读日志与单元 ID 子串误匹配。
+源分区另有块级拆/合、Unicode 兼容形式、软连字符与行末断词连字符回归；PDF 诊断另有 Type3 字体度量、
+CJK 收标点悬挂、平铺目录同名条目优先唯一顶层目标，以及源目录独有 § 行保留原版页码的显式告警。
 ICC 另有合法 sRGB（desc/mluc）正向样本，防止把正确 profile 误判为畸形；语义候选按单元聚合，
 保留总数与最多 20 条样本，避免行级告警淹没报告。
 
@@ -77,7 +80,25 @@ ICC 另有合法 sRGB（desc/mluc）正向样本，防止把正确 profile 误�
   但注候选过期与 320px 宽表溢出被拦截；代表工作区 C 的生成封面一致性通过且未报派生 PDF 陈旧，
   源行与注候选缺口被阻断。原工作区未改写。
 
-## 5. 边界
+## 5. 本轮存量修复与未闭环项（2026-12-12）
+
+- **索引**：35 个缺页码政策的工作区已补 `preprocessing/page_numbers.csv`，复跑
+  `audit_index` 全部 `ok=true`。Cambridge 源 PDF 没有索引，登记为 `Index=absent`；
+  目录删去源书不存在的“索引”行并统一“参考文献”译名，未补造索引单元。
+- **语义表格**：Auschwitz、Industrialisation、Nazi ch07、Stalinism 四处行宽硬缺陷已按源
+  修复并重建，直接语义审计均为 `ok=true`。
+- **派生 PDF**：10/10 已从当前 EPUB 严格重生成并逐件 `pdf-verify` 通过；清单的 schema、
+  PDF/EPUB SHA、字节与页数全部匹配。Tamozhennaya 的 80 个源目录独有 `§` 行保留原版页码，
+  在成品中显式标注 `[原版页码]` 并记 `W_PDF_TOC_ORIGINAL_ONLY`，不猜章首页。
+- **注候选**：58 个缺件/过期工作区已重生成。保留 2,363 条有单元类型或 raw 页号证据的
+  非注处置；撤回 393 条仅有同单元同注号、缺上下文绑定的候选，以及 4,410 条仅凭章节、
+  附录或前言类型作出的非注处置。当前仍有 24,223 条未决候选，逐条证据台账已生成，其中
+  14,376 条可定位到 raw 行；17 个工作区仍缺 `structured/notes.json`，注图不一致为 0。
+- **源覆盖**：新增块内拆/合、Unicode 兼容形式、软连字符与行末断词连字符的精确对位，
+  并保留单源行到多目标行的完整区间。剩余项仍按源行输出页/块/span，须回源裁决；
+  Parliamentary Socialism 缺 raw 页证据，Slave Labor 缺 raw 第 99–347 页，均保持显式失败。
+
+## 6. 边界
 
 本层把“ agent 记得做”升级为“可复算、可定位、可阻断”。它不证明底本选对、OCR 每个字正确、
 译文语义忠实、索引双栏恢复正确或封面美观；这些仍由实际阅读、源页核证和独立审校负责。
