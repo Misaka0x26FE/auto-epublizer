@@ -1,4 +1,4 @@
-<!-- i18n: source=build.zh.md sha256=e31b060b66d2f198b54c93697a754ae0b7f54d88b92a98a921226d4e29e02c9d -->
+<!-- i18n: source=build.zh.md sha256=0ff661f0040918dcbdb055550ee0827f1d90643b282840c71d2c905fa129f6bf -->
 > **English** | [中文](build.zh.md)
 
 # Build (EPUB packaging)
@@ -141,6 +141,11 @@ source TOC lines:
   external references). The path must be workspace-relative (symlinks resolved inside), at most
   64 KiB; the build logs `book_css_used` (path/sha256) and the style enters `artifacts_digest`
   through the EPUB bytes.
+- **Conservative compatibility (build-time, 2026-12-12)**: the final XHTML/CSS/media list is
+  validated before the ZIP is written. Scripts, event handlers, remote/data/file resources,
+  active embeds, high-risk CSS and packaged fonts raise `E_COMPAT_*` during `build`. This is
+  not an extra book step: there is no `qa --compat`, no per-book compatibility report and no
+  mandatory multi-engine run. Multi-engine checks belong to tool-repository fixtures/CI only.
 - **Cover**: the first image of the cover unit automatically becomes `cover-image` (`<meta name="cover">` +
   spine `linear="no"`); when there is no cover source image, audit warns `W_NO_COVER` (provenance).
   A **scanned cover** (#63) is never taken from page 1 automatically: `evidence source --json` lists

@@ -112,6 +112,10 @@ OPF 的 `aep:render-mode` 记录本次实际构建入口：`source`（纯源文�
   具体字体名、字号、颜色、背景、`@` 规则与 `url()` 一律拒绝（`E_THEME_*`；外部引用另有
   `E_THEME_EXTERNAL`）。路径必须是工作区内相对文件（解析符号链接后仍在界内），上限 64 KiB；
   构建事件记 `book_css_used`（path/sha256），样式最终随 EPUB 字节进入 `artifacts_digest`。
+- **保守兼容性（构建期，2026-12-12）**：写 ZIP 前验证最终 XHTML/CSS/媒体清单；脚本、
+  事件处理器、远程／data／file 资源、活动嵌入、高风险 CSS 与打包字体在 `build` 阶段
+  以 `E_COMPAT_*` 阻断。这不是单书额外步骤：不新增 `qa --compat`，不要求每本书生成
+  兼容性报告，也不要求翻译完成后重复跑多引擎；多引擎检查只用于工具仓库 fixture/CI。
 - **封面**：cover 单元的首个图片自动成为 `cover-image`（`<meta name="cover">` +
   spine `linear="no"`）；无封面源图时 audit 提示 `W_NO_COVER`（provenance）。
   **扫描件封面**（#63）不自动取第 1 页图：`evidence source --json` 的 `cover_candidates`
