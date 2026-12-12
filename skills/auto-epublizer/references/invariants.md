@@ -1,4 +1,4 @@
-<!-- i18n: source=invariants.zh.md sha256=bca0fdec397b287f1cf89d6841c5d67ee74810f510264eb789d4cc31a953beef -->
+<!-- i18n: source=invariants.zh.md sha256=e88b09537b0c941735a64d6a40b497f9e4066d17e34c85485692a7e4fc4729fe -->
 > **English** | [中文](invariants.zh.md)
 
 # Invariants quick-reference card (invariants)
@@ -121,7 +121,7 @@ marker moves to an adjacent line does not false-report; loss always reports.
 | W_NO_COVER | W | no cover (acceptable when ownership is unclear, see publishing.md §2) |
 | W_STRUCT_MISSING | W | structured source file missing → re-ingest |
 | W_TOC_DEPTH | W | nav depth sequence inconsistent with source (reconciled after projection by `output.nav_depth`) |
-| W_TOC_MISSING / W_NAMING | W | facts source TOC entries not mapped to any `unit` / `unit#anchor` after normalized matching against structured/align-src source headings (real coverage gap) / product naming does not match slug |
+| W_TOC_MISSING / W_NAMING | W | facts source TOC entries still unmapped after structured/align-src heading matching; ordered fallback is limited to legacy title loss with equal-count top-level bookmarks/units / product naming does not match slug |
 | W_DELIVERY_AUDIT_MISSING | W | all units built but no delivery record → run the delivery audit per references/delivery.md |
 | W_REPAIR_UNRESOLVED | W | semantic repair has unresolved fixes (repairs.jsonl unresolved) → fix what can be fixed, record doubtful ones in the delivery record |
 | W_REPAIR_STALE_UNIT | W | repairs.jsonl rows reference a unit removed by a structure rebuild → historical rows can be ignored; re-attach `unresolved` rows to a surviving unit (issue #23) |

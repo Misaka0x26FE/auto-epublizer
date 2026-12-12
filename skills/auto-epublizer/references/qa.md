@@ -1,4 +1,4 @@
-<!-- i18n: source=qa.zh.md sha256=8d85a590207bde21d72fbeaa986efb22235deab07b95f512385839915b39cbf2 -->
+<!-- i18n: source=qa.zh.md sha256=7b9968a24c2815a06fa0b4ec3ec2525eff4f30bd78adeb8fbc13f57b8df85106 -->
 > **English** | [中文](qa.zh.md)
 
 # QA (epubcheck + unpack audit)
@@ -211,7 +211,10 @@ hits** (`g0_terminology_open`) are a release hard gate, and if not cleared →
 `released_reason=terminology_open`.
 `toc_missing` (facts source-TOC reconciliation) and `W_TOC_DEPTH` are warning clues and do
 not block. TOC reconciliation uses source headings from `structured/` and align `src`; translated
-publication titles are only a fallback, so title localization does not create false gaps.
+publication titles are only a fallback. For legacy workspaces with localized structured titles,
+ordered coverage is accepted only when unmatched top-level bookmarks and units are equal in count
+and order and each structured title equals its publication title; an existing non-matching source
+title never triggers the fallback.
 
 Empty targets, unresolved copied-prose signals (`language`) and severe-short review signals
 (`length_review`) block import and G5. Evidence-backed style exemptions remain visible as

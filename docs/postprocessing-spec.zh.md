@@ -142,7 +142,7 @@
 4. ✅ **逐段覆盖率**：`provenance_coverage` 进 report.json（无翻译产物为 null）
 5. ✅ **源文勘误留痕**：`detect_corrections` + `annotate_correction_notes`；
    import 路径写 align `note` 前缀 `corr:wrong→right`（translate 命令已随内部 LLM 移除）
-6. ✅ **TOC 对账**：facts 源 TOC vs 源单元标题 **+ 单元内锚点**（优先读 `structured/` 标题与 align `src` 标题，规范化标题匹配，`#16 S-B`/#104）→ `W_TOC_MISSING` 只列出真正无法映射的书签；publication 已译标题只作回退，不因标题本地化产生假缺失
+6. ✅ **TOC 对账**：facts 源 TOC vs 源单元标题 **+ 单元内锚点**（优先读 `structured/` 标题与 align `src` 标题，规范化标题匹配，`#16 S-B`/#104）→ `W_TOC_MISSING` 只列出真正无法映射的书签；publication 已译标题只作回退。旧工作区若结构标题也已本地化，仅当未匹配顶层书签与单元数相同、顺序一致且结构标题等于 publication 标题时按顺序认定覆盖；源标题仍在但匹配不上时不兜底
 7. ✅ **脚注语义化**：`noteref`/`footnote` + 全局序号 + 双向跳转（`FootnoteState`）
 8. ✅ **样式瘦身**：`_STYLE_CSS` 去字体/颜色/字号/行距/缩进/对齐（回归测试锁定）
 

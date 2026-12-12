@@ -1,4 +1,4 @@
-<!-- i18n: source=postprocessing-spec.zh.md sha256=fb14227954691989bdb5c13adbb228485e6605ecdba7171ad206b1aeabe3953e -->
+<!-- i18n: source=postprocessing-spec.zh.md sha256=2064a05ad6a93702c176f0ee1f15f6e997e1d1457ce83e6e1a735d18833353fe -->
 > **English** | [中文](postprocessing-spec.zh.md)
 
 # Post-Processing Spec: Acceptance and Implementation of Content Integrity / Media / EPUB Structure
@@ -151,7 +151,7 @@ into report.json):
 4. ✅ **Per-paragraph coverage**: `provenance_coverage` into report.json (null when there is no translation artifact)
 5. ✅ **Source erratum trace**: `detect_corrections` + `annotate_correction_notes`;
    the import path writes align `note` prefix `corr:wrong→right` (the translate command was removed along with the internal LLM)
-6. ✅ **TOC reconciliation**: facts source TOC vs source unit titles **+ in-unit anchors** (prefer `structured/` headings and align `src` headings, normalized title mapping, `#16 S-B`/#104) → `W_TOC_MISSING` lists only truly unmapped bookmarks; translated publication titles are only a fallback, so title localization does not create false gaps
+6. ✅ **TOC reconciliation**: facts source TOC vs source unit titles **+ in-unit anchors** (prefer `structured/` headings and align `src` headings, normalized title mapping, `#16 S-B`/#104) → `W_TOC_MISSING` lists only truly unmapped bookmarks; translated publication titles are only a fallback. For legacy workspaces whose structured titles are also localized, ordered coverage is accepted only when unmatched top-level bookmarks and units have equal counts and order, and each structured title equals its publication title; an existing but non-matching source title never triggers this fallback
 7. ✅ **Footnote semanticization**: `noteref`/`footnote` + global numbering + bidirectional jumping (`FootnoteState`)
 8. ✅ **Style slimming**: `_STYLE_CSS` removes font/color/font size/line spacing/indent/alignment (regression-test locked)
 

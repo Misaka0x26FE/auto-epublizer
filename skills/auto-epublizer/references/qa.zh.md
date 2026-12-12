@@ -185,8 +185,9 @@ G0 **长度比**类告警是 advisory 线索，不阻断放行；**术语命中*
 不粗暴升格原 0.30 长度比告警。修改体例 CSV、analysis/style.md 或单元 nav 开关
 都会使旧报告过期；仅看历史 released 字段不足以交付。
 `toc_missing`（facts 源 TOC 对账）与 `W_TOC_DEPTH` 是 warning 线索，不阻断。TOC 对账使用
-`structured/` 源标题与 align `src` 标题；publication 已译标题只作回退，不会因标题本地化
-产生假缺失。
+`structured/` 源标题与 align `src` 标题；publication 已译标题只作回退。旧工作区若结构标题
+也已本地化，仅未匹配顶层书签与单元按序等量、且结构标题等于 publication 标题时按顺序
+认定覆盖；源标题仍在但匹配不上时不兜底。
 
 ## 图注与重复图（成品呈现）
 
