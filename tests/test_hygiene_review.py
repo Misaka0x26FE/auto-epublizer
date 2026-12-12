@@ -187,3 +187,15 @@ def test_cli_review_exposes_fillable_entries_and_summary(tmp_path: Path) -> None
     entry = review["entries"][0]
     assert {"schema_version", "unit", "block", "code", "text_sha256", "context"} <= entry.keys()
     assert entry["disposition"] is None and entry["reason"] == ""
+
+
+def test_cli_review_bad_file_remains_an_invalid_report(tmp_path: Path) -> None:
+    """坏处置文件是可见的 invalid 状态，不改成 CLI 崩溃或静默通过。"""
+    store = _store(tmp_path)
+    _write(store, [{"schema_version": 1, "unit": "ch01", "code": "half_sentence"}])
+
+    result = CliRunner().invoke(app, ["hygiene", "--workspace", str(store.dir), "--review"])
+    assert result.exit_code == 0, result.output
+    review = json.loads(result.stdout)["review"]
+    assert review["status"] == "invalid"
+    assert "text_sha256" in review["reason"]

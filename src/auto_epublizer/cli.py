@@ -1573,9 +1573,19 @@ def hygiene(
         if review:
             from .hygiene_review import collect, summarize
 
-            collected = collect(store, unit_id=unit)
-            result["review"] = summarize(store, unit_id=unit, collected=collected)
-            result["review"]["entries"] = collected["entries"]
+            try:
+                collected = collect(store, unit_id=unit)
+            except ValueError as exc:
+                result["review"] = {
+                    "status": "invalid",
+                    "reason": str(exc),
+                    "total": 0,
+                    "open": 0,
+                    "stale": 0,
+                }
+            else:
+                result["review"] = summarize(store, unit_id=unit, collected=collected)
+                result["review"]["entries"] = collected["entries"]
     except (ValueError, OSError, typer.BadParameter) as e:
         _command_error(e, json_output=True)
     _emit_json(json.dumps(result, ensure_ascii=False, indent=2))
