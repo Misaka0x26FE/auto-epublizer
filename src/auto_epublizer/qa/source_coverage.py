@@ -184,6 +184,9 @@ def audit_source_coverage(store: RunStore) -> dict[str, Any]:
                 }
             )
         else:
+            reflowed_count = sum(
+                1 for row in (partition.get("entries") or []) if row.get("reflowed")
+            )
             if partition.get("status") == "unknown":
                 findings.append(
                     {
@@ -195,12 +198,12 @@ def audit_source_coverage(store: RunStore) -> dict[str, Any]:
             elif not partition.get("complete"):
                 entries = list(partition.get("entries") or [])
                 claimed = Counter(
-                    _norm(str(row.get("text") or ""))
+                    str(row.get("norm") or _norm(str(row.get("text") or "")))
                     for row in entries
                     if row.get("destination") in {"body", "note"}
                 )
                 source_norms = {
-                    _norm(str(row.get("text") or ""))
+                    str(row.get("norm") or _norm(str(row.get("text") or "")))
                     for row in entries
                     if row.get("destination") == "unresolved"
                 }
@@ -212,7 +215,7 @@ def audit_source_coverage(store: RunStore) -> dict[str, Any]:
                 for row in entries:
                     if row.get("destination") != "unresolved":
                         continue
-                    norm = _norm(str(row.get("text") or ""))
+                    norm = str(row.get("norm") or _norm(str(row.get("text") or "")))
                     # structured 允许跨源行重排（两行并一行/拆行）。按剩余出现次数
                     # 消费，既认可合法 reflow，也不让“源文重复两次、目标只有一次”
                     # 被集合包含检查放行。

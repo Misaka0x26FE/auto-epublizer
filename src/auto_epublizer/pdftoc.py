@@ -267,12 +267,14 @@ def rewrite_toc(
     by_label: dict[str, set[str]] = defaultdict(set)
     targets: set[str] = set()
     nav_label_by_href: dict[str, str] = {}
-    for _, title, href in entries:
+    level_by_href: dict[str, int] = {}
+    for level, title, href in entries:
         identity = canonical_href(href)
         if identity:
             by_label[_label(title)].add(identity)
             targets.add(identity)
             nav_label_by_href.setdefault(identity, title)
+            level_by_href.setdefault(identity, level)
 
     def _classes(node: etree._Element) -> set[str]:
         return set((node.get("class") or "").split())
@@ -347,6 +349,11 @@ def rewrite_toc(
             for node in _own_nodes(group[0][0]):
                 if _local(node) == "strong":
                     found.update(by_label.get(_label("".join(node.itertext())), set()))
+        if len(found) > 1:
+            shallowest = min(level_by_href.get(href, 1) for href in found)
+            top_level = {href for href in found if level_by_href.get(href, 1) == shallowest}
+            if len(top_level) == 1:
+                found = top_level
         return found
 
     def _append_marker(block: etree._Element, cls: str, text: str) -> None:
@@ -441,6 +448,25 @@ def rewrite_toc(
         for block, token in group:
             choices = candidates([(block, token)])
             if token:
+                label = token.label.strip()
+                linked = any(_local(node) == "a" and node.get("href") for node in _own_nodes(block))
+                if not linked and re.match(r"^§\s*\d+", label):
+                    if not any(
+                        "aep-pdf-unresolved" in (child.get("class") or "").split()
+                        for child in block
+                    ):
+                        _append_marker(block, "aep-pdf-unresolved", " [原版页码]")
+                    result.findings.append(
+                        {
+                            "level": "warning",
+                            "code": "W_PDF_TOC_ORIGINAL_ONLY",
+                            "document": owner_href,
+                            "label": label,
+                            "old_page": token.old,
+                            "reason": "source_only_section_without_product_target",
+                        }
+                    )
+                    continue
                 unresolved(block, token, "ambiguous_or_unknown_title")
             elif len(choices) == 1:
                 apply([(block, token)], next(iter(choices)))

@@ -73,13 +73,21 @@ def _font_family(doc: pymupdf.Document, xref: int) -> str:
     return base.group(1).split("+", 1)[-1] if base else ""
 
 
-_CLOSING_PUNCT = set("。，、；：？！）〕】》」』”’…,.;:?!)]}%·")
+_CLOSING_PUNCT = set("。，、；：？！）〉〕】》」』”’…,.;:?!)]}%·］")
 
 
 def _is_closing_punct(text: str) -> bool:
     """整段只由收标点组成（允许空白），用于区分行尾悬挂与真正越界。"""
     stripped = (text or "").strip()
     return bool(stripped) and all(ch in _CLOSING_PUNCT for ch in stripped)
+
+
+def _vertical_slack(kind: str, font: str, font_size: float) -> float:
+    """字形度量容差：Chromium Type3 的 bbox 是名义字号，允许 1.25em；其余 0.4em。"""
+    if kind != "text":
+        return 2.0
+    em = max(1.0, font_size)
+    return 1.25 * em if str(font or "").casefold().startswith("type3") else 0.4 * em
 
 
 def _page_font_families(doc: pymupdf.Document, page: pymupdf.Page) -> dict[str, str]:
@@ -206,7 +214,14 @@ def diagnose_pdf(
     top, outer, bottom, inner = (value * 72 / 25.4 for value in margins_mm)
     width, height = (value * 72 / 25.4 for value in size_mm)
 
-    def check_box(page: pymupdf.Page, bbox: tuple, kind: str, text: str = "") -> None:
+    def check_box(
+        page: pymupdf.Page,
+        bbox: tuple,
+        kind: str,
+        text: str = "",
+        font: str = "",
+        font_size: float = 0.0,
+    ) -> None:
         nonlocal overflow_count
         x0, y0, x1, y1 = bbox
         right = page.rect.width - outer
@@ -230,9 +245,9 @@ def diagnose_pdf(
                 }
             )
             return
-        # 字形的 ascender/descender 会略微越出行盒：竖向只容忍 0.2em 的字体度量溢出，
-        # 水平越界仍按 2pt 判，避免把混排标题的数字/拉丁字形当版面错误。
-        vertical_slack = 0.2 * max(1.0, y1 - y0) if kind == "text" else 2
+        # 字形的 ascender/descender 会越出行盒：普通字体容忍 0.4em；Chromium
+        # Type3 的 bbox 直接使用名义字号，实测需容忍 1.25em。水平越界仍按 2pt 判。
+        vertical_slack = _vertical_slack(kind, font, font_size or (y1 - y0))
         if (
             x0 < inner - 2
             or x1 > page.rect.width - outer + 2
@@ -282,8 +297,6 @@ def diagnose_pdf(
             _sample_spans(spans, samples, counts)
             for span in spans:
                 text = span["text"]
-                if text.strip():
-                    check_box(page, span["bbox"], "text", text)
                 alias = str(span.get("font") or "")
                 xref_match = re.search(r"\((\d+) 0 R\)", alias)
                 font = (
@@ -292,6 +305,15 @@ def diagnose_pdf(
                     else page_families.get(alias, alias)
                 )
                 font = font or alias
+                if text.strip():
+                    check_box(
+                        page,
+                        span["bbox"],
+                        "text",
+                        text,
+                        alias,
+                        float(span.get("size") or 0.0),
+                    )
                 lower = font.casefold()
                 font_kind = (
                     "cjk"

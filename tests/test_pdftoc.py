@@ -62,6 +62,23 @@ def test_explicit_link_disambiguates_identical_titles_and_keeps_fragment_identit
     assert result.updates[0]["href"] == "OEBPS/b.xhtml#two"
 
 
+def test_flat_toc_prefers_unique_top_level_label_over_nested_duplicate() -> None:
+    entries = [
+        (1, "导论", "OEBPS/intro.xhtml"),
+        (1, "第五章", "OEBPS/ch05.xhtml"),
+        (2, "导论", "OEBPS/ch05.xhtml#intro"),
+    ]
+    result = rewrite_toc(
+        "<p>导论 1</p>",
+        entries,
+        {"OEBPS/intro.xhtml": 13, "OEBPS/ch05.xhtml#intro": 223},
+        owner_href="OEBPS/toc.xhtml",
+    )
+    assert "导论 13" in result.html
+    assert result.updates[0]["href"] == "OEBPS/intro.xhtml"
+    assert not result.findings
+
+
 def test_equal_counts_in_a_different_order_do_not_pair_by_position() -> None:
     entries = [(1, "Alpha", "OEBPS/a.xhtml"), (1, "Beta", "OEBPS/b.xhtml")]
     result = rewrite_toc(
@@ -148,6 +165,22 @@ def test_ambiguous_or_unlocated_toc_entries_do_not_borrow_nearby_pages() -> None
     assert len(result.findings) == 2
     assert "未定位" in result.html
     assert "原版页码" in result.html  # 保留数字时必须在成品中明确来源，不仅写日志
+
+
+def test_unlinked_section_row_keeps_original_page_with_explicit_warning() -> None:
+    """源目录独有 § 行没有产品目标：保留原书页并明确标注，不阻断严格 PDF。"""
+    result = rewrite_toc(
+        "<p>第一章 1841 年关税 3</p><p>§1 税则总体制订 8</p>",
+        [(1, "第一章 1841 年关税", "OEBPS/ch01.xhtml")],
+        {"OEBPS/ch01.xhtml": 12},
+        owner_href="OEBPS/toc.xhtml",
+        document_titles={"OEBPS/ch01.xhtml": "第一章 1841 年关税"},
+    )
+    assert "第一章 1841 年关税 12" in result.html
+    assert "§1 税则总体制订 8" in result.html
+    assert "[原版页码]" in result.html
+    assert not [f for f in result.findings if f["level"] == "error"]
+    assert any(f["code"] == "W_PDF_TOC_ORIGINAL_ONLY" for f in result.findings)
 
 
 def test_index_document_is_not_implicitly_a_toc() -> None:

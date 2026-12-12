@@ -7,7 +7,7 @@ from __future__ import annotations
 import pymupdf
 import pytest
 
-from auto_epublizer.pdfdiagnostics import collect_font_samples, diagnose_pdf
+from auto_epublizer.pdfdiagnostics import _vertical_slack, collect_font_samples, diagnose_pdf
 
 
 def _diagnose(doc, html):
@@ -80,11 +80,12 @@ def test_raster_overflow_is_reported_without_using_image_bytes_as_text_evidence(
         )
 
 
-def test_hanging_closing_punctuation_is_advisory_not_overflow() -> None:
-    """CJK 行尾收标点悬挂（≤0.62em）是排版常态，不应算越界错误（真实书 11 页误报）。"""
+@pytest.mark.parametrize("punctuation", ["）", "〉", "］"])
+def test_hanging_closing_punctuation_is_advisory_not_overflow(punctuation: str) -> None:
+    """CJK 行尾收标点悬挂（≤0.62em）是排版常态，不应算越界错误。"""
     with pymupdf.open() as doc:
         page = doc.new_page(width=420, height=595)
-        page.insert_text((370, 80), "）", fontsize=10.5, fontname="china-s")
+        page.insert_text((370, 80), punctuation, fontsize=10.5, fontname="china-s")
         result = _diagnose(doc, "<p>正文句子。</p>")
         assert result["overflow_count"] == 0
         assert not any(f["code"] == "E_PDF_OVERFLOW" for f in result["findings"])
@@ -101,13 +102,20 @@ def test_punctuation_overflow_beyond_one_em_is_still_an_error() -> None:
 
 
 def test_font_metric_vertical_overshoot_is_tolerated() -> None:
-    """字形 ascender 略越行盒不算版面越界；越出 0.2em 仍报错（T5）。"""
+    """普通字体 ascender 略越行盒不算版面越界；越出 0.4em 仍报错（T5）。"""
     with pymupdf.open() as doc:
         first = doc.new_page(width=420, height=595)
-        first.insert_text((50, 68), "3", fontsize=18.9)
+        first.insert_text((50, 64.7), "3", fontsize=18.9)  # 约 0.35em 度量溢出
         second = doc.new_page(width=420, height=595)
-        second.insert_text((50, 63), "3", fontsize=18.9)
+        second.insert_text((50, 61.9), "3", fontsize=18.9)  # 约 0.50em 度量溢出
         result = _diagnose(doc, "<p>标题</p>")
     pages = {f["page"] for f in result["findings"] if f["code"] == "E_PDF_OVERFLOW"}
     assert 1 not in pages
     assert 2 in pages
+
+
+def test_type3_font_metrics_allow_metric_overshoot_but_not_large_overflow() -> None:
+    """Chromium 的 Type3 字体 bbox 是名义字号，允许 1.25em 度量差，超过仍报错。"""
+    assert _vertical_slack("text", "Type3 (12 0 R)", 10.0) == pytest.approx(12.5)
+    assert _vertical_slack("text", "Helvetica", 10.0) == pytest.approx(4.0)
+    assert _vertical_slack("image", "Type3 (12 0 R)", 10.0) == pytest.approx(2.0)

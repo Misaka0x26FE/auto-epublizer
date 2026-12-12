@@ -10,6 +10,7 @@ from pathlib import Path
 import pymupdf as fitz
 
 from auto_epublizer import orchestrator as orch
+from auto_epublizer.preprocess.partition import collect_partition
 from auto_epublizer.qa.source_coverage import audit_source_coverage
 
 
@@ -129,6 +130,94 @@ def test_reflowed_source_lines_are_not_false_losses(tmp_path: Path) -> None:
     result = audit_source_coverage(store)
     assert result["ok"] is True
     assert result["partition"]["reflowed_lines"] == 2
+    partition = collect_partition(store)
+    assert partition["complete"] is True
+    assert partition["counts"]["unresolved"] == 0
+
+
+def test_source_line_split_across_destination_lines_is_reflowed(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nAlpha line.\nBeta line.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Alpha line. Beta line."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partition = collect_partition(store)
+    assert partition["complete"] is True
+    assert partition["counts"]["body"] == 1
+    assert partition["counts"]["unresolved"] == 0
+    assert partition["blocks"][0]["parts"] == [
+        {"unit": unit.id, "start_line": 3, "end_line": 4, "source_lines": [1]}
+    ]
+    assert audit_source_coverage(store)["ok"] is True
+
+
+def test_source_line_split_after_short_destination_line_is_reflowed(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nAlpha\nbeta gamma\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Alpha beta gamma"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partition = collect_partition(store)
+    assert partition["complete"] is True
+    assert partition["blocks"][0]["parts"] == [
+        {"unit": unit.id, "start_line": 3, "end_line": 4, "source_lines": [1]}
+    ]
+
+
+def test_block_reflow_accepts_removed_discretionary_line_end_hyphen(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nThe preeminent political force continued.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "The pre-\neminent political force continued."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    partition = collect_partition(store)
+    assert partition["complete"] is True
+    assert partition["counts"]["unresolved"] == 0
+    assert audit_source_coverage(store)["ok"] is True
+
+
+def test_block_reflow_does_not_drop_hyphen_before_uppercase(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nThe AngloSaxon tradition continued.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "The Anglo-\nSaxon tradition continued."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert collect_partition(store)["complete"] is False
+
+
+def test_unicode_compatibility_and_soft_hyphen_are_identity_normalizations(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\noffice ﬁle co­operate\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "office file cooperate"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    assert collect_partition(store)["complete"] is True
+    assert audit_source_coverage(store)["ok"] is True
 
 
 def test_duplicate_source_line_cannot_borrow_the_claimed_occurrence(tmp_path: Path) -> None:
