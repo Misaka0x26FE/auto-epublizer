@@ -37,6 +37,68 @@ def test_toc_missing_maps_anchors_and_normalizes(tmp_path: Path) -> None:
     assert missing == ["Missing Bookmark"]
 
 
+def test_toc_missing_ordered_fallback_for_localized_structured_titles(tmp_path: Path) -> None:
+    """#104：旧工作区可能连 structured 标题也已本地化，且 align 不含标题行。"""
+    from auto_translator.translation.align import write_align
+
+    src = tmp_path / "two-chapters.md"
+    src.write_text(
+        "# Chapter One\n\nBody text.\n\n# Original Preface\n\nBody text.\n",
+        encoding="utf-8",
+    )
+    store = orch.init(str(src), workspace_dir=str(tmp_path / "ws"))
+    pub = store.load_publication()
+    second = pub.units[1]
+    second.title = "前言"
+    store.replace_units(pub.units)
+    (store.structured_dir / second.meta["rel_path"]).write_text(
+        "# 前言\n\n正文。\n", encoding="utf-8"
+    )
+    write_align(
+        store.unit_align_path(second.id),
+        [{"seq": 1, "src": "Body text.", "tgt": "正文。", "note": None}],
+    )
+    (store.preprocessing_dir / "facts.json").write_text(
+        json.dumps(
+            {
+                "source": {
+                    "toc": [
+                        {"title": "Chapter One", "level": 1},
+                        {"title": "Preface", "level": 1},
+                    ]
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert orch._toc_missing_from_facts(store, orch.structure_entries(store)) == []
+
+
+def test_toc_missing_does_not_hide_real_gap_when_source_heading_exists(tmp_path: Path) -> None:
+    """源标题仍在但确实不匹配时，不能靠顺序兜底掩盖真实缺口。"""
+    from auto_translator.translation.align import write_align
+
+    store = _ws(tmp_path)
+    pub = store.load_publication()
+    first = pub.units[0]
+    first.title = "前言"
+    store.replace_units(pub.units)
+    (store.structured_dir / first.meta["rel_path"]).write_text(
+        "# Actual Source Title\n\nBody text.\n", encoding="utf-8"
+    )
+    write_align(
+        store.unit_align_path(first.id),
+        [{"seq": 1, "src": "Body text.", "tgt": "正文。", "note": None}],
+    )
+    (store.preprocessing_dir / "facts.json").write_text(
+        json.dumps({"source": {"toc": [{"title": "Preface", "level": 1}]}}),
+        encoding="utf-8",
+    )
+
+    assert orch._toc_missing_from_facts(store, orch.structure_entries(store)) == ["Preface"]
+
+
 def test_toc_missing_empty_when_no_facts(tmp_path: Path) -> None:
     store = _ws(tmp_path)
     assert orch._toc_missing_from_facts(store, orch.structure_entries(store)) == []

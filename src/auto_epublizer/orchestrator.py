@@ -2222,7 +2222,8 @@ def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> l
     升级（#16 S-B）：在**源文语言空间**把源书签映射到 ``unit`` 或 ``unit#anchor``（按标题
     规范化后全等/子串），只有真正映射不上的才计入缺失——使告警反映**真实覆盖缺口**，而非
     「书签数 vs 单元数」的量差。#104：单元/锚点标签优先读 structured/ 源标题与 align 的
-    ``src`` 标题；publication 的已译标题只作最后回退，不再让标题本地化制造假缺失。
+    ``src`` 标题；publication 的已译标题只作最后回退。旧工作区结构标题也已本地化时，
+    仅未匹配顶层书签与单元按序等量、且结构标题等于 publication 标题才做顺序兜底。
     页码兜底未实现：EPUB 源无页码、PDF 单元级页码范围未提供，退化为标题匹配（见
     docs/plans/2026-10-04-backlog-three-items.md §1.4 S-B 设计约束 2）。
     """
@@ -2234,10 +2235,12 @@ def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> l
     except (OSError, ValueError):
         return []
     toc = (facts.get("source") or {}).get("toc") or []
-    labels: list[str] = []
+    labels_by_unit: dict[str, set[str]] = {}
+    structured_titles: dict[str, str] = {}
     for e in entries:
+        uid = str(e.get("id") or "")
         # publication 标题可能已本地化；保留作回退，但源标题优先。
-        labels.append(_norm_title(e.get("title")))
+        labels = {_norm_title(e.get("title"))}
         rel = e.get("rel_path") or ""
         md_path = store.structured_dir / rel if rel else None
         if md_path is not None and md_path.is_file():
@@ -2245,8 +2248,11 @@ def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> l
                 md = md_path.read_text(encoding="utf-8")
             except OSError:
                 md = ""
-            labels.extend(_heading_labels(md))
-        align_path = store.unit_align_path(str(e.get("id") or ""))
+            headings = _heading_labels(md)
+            labels.update(headings)
+            if headings:
+                structured_titles[uid] = headings[0]
+        align_path = store.unit_align_path(uid)
         if align_path.is_file():
             try:
                 rows = read_align(align_path)
@@ -2254,18 +2260,60 @@ def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> l
                 rows = []
             for row in rows:
                 if isinstance(row, dict):
-                    labels.extend(_heading_labels(row.get("src")))
-    labels = [x for x in labels if x]
-    missing: list[str] = []
-    for item in toc:
+                    labels.update(_heading_labels(row.get("src")))
+        labels_by_unit[uid] = {label for label in labels if label}
+
+    missing_indices: list[int] = []
+    matched_units: set[str] = set()
+    for index, item in enumerate(toc):
         raw = item.get("title") if isinstance(item, dict) else str(item)
         title = str(raw or "").strip()
         if not title:
             continue
         norm = _norm_title(title)
-        if not any(_title_match(norm, lab) for lab in labels):
-            missing.append(title)
-    return missing
+        matches = {
+            uid
+            for uid, labels in labels_by_unit.items()
+            if any(_title_match(norm, label) for label in labels)
+        }
+        if matches:
+            matched_units.update(matches)
+        else:
+            missing_indices.append(index)
+
+    # 旧工作区可能连 structured 标题也已本地化，且 align 不含标题行。仅当“未匹配的
+    # 顶层书签”和“未匹配单元”数量一致、顺序一致，且每个单元的结构标题确实等于其
+    # publication 标题（= 源标题已丢失的明确证据）时，才按顺序认定覆盖；源标题仍在
+    # 但匹配不上时不兜底，避免掩盖真实缺口。
+    fallback_indices: set[int] = set()
+    for index in missing_indices:
+        item = toc[index]
+        try:
+            level = int(item.get("level") or 1) if isinstance(item, dict) else 1
+        except (TypeError, ValueError):
+            level = 1
+        if level == 1:
+            fallback_indices.add(index)
+    unmatched_entries = [
+        e
+        for e in entries
+        if str(e.get("id") or "") not in matched_units
+        and str(e.get("kind") or "") != "cover"
+        and e.get("nav") is not False
+    ]
+    if fallback_indices and len(fallback_indices) == len(unmatched_entries):
+        localized = all(
+            structured_titles.get(str(e.get("id") or "")) == _norm_title(e.get("title"))
+            and bool(structured_titles.get(str(e.get("id") or "")))
+            for e in unmatched_entries
+        )
+        if localized:
+            missing_indices = [i for i in missing_indices if i not in fallback_indices]
+
+    return [
+        str(toc[i].get("title") if isinstance(toc[i], dict) else toc[i]).strip()
+        for i in missing_indices
+    ]
 
 
 def restructure(store: RunStore) -> dict[str, Any]:
