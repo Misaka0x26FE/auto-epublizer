@@ -34,6 +34,7 @@ from ..fingerprint import (
 )
 from ..media_paths import epub_member_path, resolve_media_path
 from ..typography import EPUB_THEMES, epub_theme_css
+from .compatibility import ensure_compatible
 from .html import plain_label, slug_file, subheading_anchors
 
 __all__ = [
@@ -899,6 +900,11 @@ def build_epub(
         "</container>\n"
     )
 
+    ensure_compatible(
+        [*content_files, ("nav.xhtml", nav), ("landmarks.xhtml", landmarks)],
+        css=css,
+        media_files=media_files or (),
+    )
     stored = zipfile.ZIP_STORED
     deflated = zipfile.ZIP_DEFLATED
     with zipfile.ZipFile(out_path, "w") as zf:
