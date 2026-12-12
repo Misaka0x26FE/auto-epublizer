@@ -163,7 +163,9 @@ def test_review_entries_merge_candidates_with_the_same_disposition_key(tmp_path:
     assert entries[0]["reason"] == ""
     assert len(entries[0]["text_sha256"]) == 64
 
-    row = {key: entries[0][key] for key in ("schema_version", "unit", "block", "code", "text_sha256")}
+    row = {
+        key: entries[0][key] for key in ("schema_version", "unit", "block", "code", "text_sha256")
+    }
     _write(store, [{**row, "disposition": "false_positive", "reason": "机构名，已核证"}])
     summary = summarize(store)
     assert summary["total"] == summary["closed"] == 1
@@ -177,9 +179,7 @@ def test_cli_review_exposes_fillable_entries_and_summary(tmp_path: Path) -> None
         "# 第一章\n\n这里 alpha beta gamma 都没有翻译。\n", encoding="utf-8"
     )
 
-    result = CliRunner().invoke(
-        app, ["hygiene", "--workspace", str(store.dir), "--review"]
-    )
+    result = CliRunner().invoke(app, ["hygiene", "--workspace", str(store.dir), "--review"])
     assert result.exit_code == 0, result.output
     review = json.loads(result.stdout)["review"]
     assert review["total"] == review["open"] == 1
