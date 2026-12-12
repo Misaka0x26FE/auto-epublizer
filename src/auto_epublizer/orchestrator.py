@@ -1384,7 +1384,7 @@ def import_translations(
                         required_note_ids=need,
                     ):
                         errors.append(f"译注：{e}")
-        _registered_notes = _registered_note_numbers(store, unit.id)
+        _registered_notes = _registered_notes_for_unit(store, unit)
         for f in g0_unit_flags(
             rows,
             glossary,
@@ -2040,7 +2040,7 @@ def g0_check(
         translation_md = (
             tgt_path.read_text(encoding="utf-8") if tgt_path and tgt_path.is_file() else None
         )
-        _registered_notes = _registered_note_numbers(store, unit.id)
+        _registered_notes = _registered_notes_for_unit(store, unit)
         for f in g0_unit_flags(
             rows,
             Glossary(load_glossary_csv(store.analysis_dir / "glossary.csv")),
@@ -2062,16 +2062,21 @@ def g0_check(
     return {"checked_units": checked, "flags": flags}
 
 
-def _registered_note_numbers(store: RunStore, unit_id: str) -> dict[int, str]:
-    """该单元已登记注文的 ``源注号 → ref_id``；未登记返回空，坏文件显式报错。"""
+def _read_source_notes(store: RunStore) -> dict[str, Any] | None:
+    """读取源注文登记；未登记返回 None，坏文件显式报错（不可静默关闭硬门）。"""
     from . import notes as notes_mod
 
     path = notes_mod.source_notes_path(store)
     if not path.is_file():
+        return None
+    return notes_mod.read_notes_json(path)
+
+
+def _registered_note_numbers(store: RunStore, unit_id: str) -> dict[int, str]:
+    """该单元已登记注文的 ``源注号 → ref_id``；未登记返回空，坏文件显式报错。"""
+    data = _read_source_notes(store)
+    if data is None:
         return {}
-    # 损坏的 notes.json 不能静默降级成“没有登记注文”——否则 footnote_range 硬门
-    # 会凭空消失。让 NotesError(ValueError) 交给 CLI/qa 报中文错误。
-    data = notes_mod.read_notes_json(path)
     by_id = {
         str(note.get("note_id")): note
         for note in (data.get("notes") or [])
@@ -2085,6 +2090,37 @@ def _registered_note_numbers(store: RunStore, unit_id: str) -> dict[int, str]:
         if label.isdigit():
             numbers[int(label)] = str(ref.get("ref_id") or "")
     return numbers
+
+
+def _registered_backnote_numbers(store: RunStore) -> dict[int, str]:
+    """全书已登记数字注号；back-notes 单元没有自身 references，须用全集对账。"""
+    data = _read_source_notes(store)
+    if data is None:
+        return {}
+    by_id = {
+        str(note.get("note_id")): note
+        for note in (data.get("notes") or [])
+        if isinstance(note, dict) and note.get("note_id")
+    }
+    numbers: dict[int, str] = {}
+    for note in by_id.values():
+        label = str(note.get("source_label") or "").strip()
+        if label.isdigit():
+            numbers.setdefault(int(label), "")
+    for ref in data.get("references") or []:
+        if not isinstance(ref, dict):
+            continue
+        label = str((by_id.get(str(ref.get("note_id"))) or {}).get("source_label") or "").strip()
+        if label.isdigit():
+            numbers.setdefault(int(label), str(ref.get("ref_id") or ""))
+    return numbers
+
+
+def _registered_notes_for_unit(store: RunStore, unit: Any) -> dict[int, str]:
+    """普通单元按自身引用；notes 单元按全书登记注号全集（#34）。"""
+    if str(unit.kind or "") == "notes":
+        return _registered_backnote_numbers(store)
+    return _registered_note_numbers(store, unit.id)
 
 
 def _collect_g0_flags(store: RunStore, config: Config | None = None) -> list[dict[str, Any]]:
@@ -2118,7 +2154,7 @@ def _collect_g0_flags(store: RunStore, config: Config | None = None) -> list[dic
         translation_md = (
             tgt_path.read_text(encoding="utf-8") if tgt_path and tgt_path.is_file() else None
         )
-        _registered_notes = _registered_note_numbers(store, unit.id)
+        _registered_notes = _registered_notes_for_unit(store, unit)
         for f in g0_unit_flags(
             rows,
             glossary,
