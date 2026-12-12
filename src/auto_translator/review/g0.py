@@ -296,7 +296,7 @@ def footnote_numbers(text: str, *, toc_like: bool = False) -> set[int]:
 
 
 _BACKNOTE_LINE_RE = re.compile(
-    r"(?m)^[ \t]*(?:\[\^(\d{1,3})\]:|(\d{1,3})(?=[ \t.、)])|[〔[](\d{1,3})[〕\]])"
+    r"(?m)^[ \t]*(?:\[\^(\d{1,3})\]:|(\d{1,3})(?=[ \t.、)．]|\\\.)|[〔[](\d{1,3})[〕\]])"
 )
 
 

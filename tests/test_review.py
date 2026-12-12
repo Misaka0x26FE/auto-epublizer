@@ -748,8 +748,9 @@ def test_backnote_numbers_include_numbered_paragraphs_and_pandoc_definitions() -
     from auto_translator.review.g0 import backnote_numbers
 
     assert backnote_numbers(
-        "# Notes\n\n14 First note mentions 99.\n\n15. Second note.\n\n[^16]: Third note.\n"
-    ) == {14, 15, 16}
+        "# Notes\n\n14 First note mentions 99.\n\n15. Second note.\n\n"
+        "16\\. Third note.\n\n[^17]: Fourth note.\n"
+    ) == {14, 15, 16, 17}
 
 
 def test_registered_backnotes_full_set_blocks_missing_or_swapped_number() -> None:
