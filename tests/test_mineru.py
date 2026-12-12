@@ -378,6 +378,13 @@ def test_read_mineru_maps_content_list(tmp_path: Path) -> None:
     assert inserts["source"]["page"] == 2
     # raw/mineru 审计产物
     assert (raw_dir / "mineru" / "full.md").read_text() == "# full"
+    page1 = json.loads((raw_dir / "page-001.json").read_text())
+    assert page1["page_idx"] == 1
+    assert [block["text"] for block in page1["blocks"]] == ["Book Title", "preface text"]
+    page3 = json.loads((raw_dir / "page-003.json").read_text())
+    assert page3["page_idx"] == 3 and page3["blocks"] == []
+    page7 = json.loads((raw_dir / "page-007.json").read_text())
+    assert any(block.get("text") == "running head" for block in page7["blocks"])
 
     ch2 = next(u for u in doc.units if u.title == "Chapter Two")
     texts2 = [s.source for s in ch2.segments]

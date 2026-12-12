@@ -1,4 +1,4 @@
-<!-- i18n: source=pdf-content-spec.zh.md sha256=a2435e1508c7b03186fac56507a4edb594fee91bb3b0ba8fad21db91b1c5cab8 -->
+<!-- i18n: source=pdf-content-spec.zh.md sha256=44eb4c51d373e453e6bec426f49fc963c18181f96822af7e1b693ba6f7839918 -->
 > **English** | [中文](pdf-content-spec.zh.md)
 
 # PDF Content Extraction Spec (pdf-content-spec)
@@ -64,7 +64,7 @@ structured/raw/inserts/
 - `source` (page / bbox / xref / method) is the "original content address", the sole basis for tracing back to the source file.
 - The CLI generates deterministic fields (id / type / source / file / markdown); the agent adds semantic fields (content_desc / latex).
 - method semantics:
-  - `embedded`: embedded raster image, `extract_image` extracts the original bytes;
+  - `embedded`: embedded raster image; only opaque `DeviceRGB`/`DeviceGray` images without a mask keep the original bytes from `extract_image`. CMYK, nested `Indexed(...)`, DeviceN/Separation/ICCBased, SMask and drawing-time alpha/blend changes are rendered from the page rectangle to sRGB;
   - `full_page`: full page rendered as an image (plate page / full-page illustration);
   - `crop`: in-page region crop (rendered image of a table containing images/formulas, etc.);
   - `table`: table (md or cropped image, distinguished together with file);
@@ -99,7 +99,7 @@ Representation in structured md (the segment's source, by type):
 | Criterion | Judgement | Action |
 |---|---|---|
 | image block occupies ≥ 0.70 of page area, text coverage < 0.15, **and page text < 200 characters** | full-page illustration / plate page | `page.get_pixmap` full-page render → `media/pNNN-page.png`, method=`full_page` |
-| other image blocks area ≥ 32×32 px | embedded illustration | `extract_image` extracts the original bytes → method=`embedded` |
+| other image blocks area ≥ 32×32 px | embedded illustration | opaque DeviceRGB/DeviceGray without masks keep `extract_image` bytes; CMYK/Indexed/ICCBased/DeviceN/Separation/SMask/drawing effects render the page rectangle → method=`embedded` |
 | area < 32×32 px | decoration (bullet/separator) | ignored, no record produced |
 
 - **Character-count guard (implementation supplement)**: scanned pages with an OCR text layer naturally have glyph coverage < 0.15 and a full-page scan background image ratio ≈ 1.0; relying on the area criterion alone would misroute every page as a full-page plate and lose the body text — hence full-page routing requires page text < 200 characters. For the same reason, when page text ≥ 200 characters, an image occupying ≥ 0.85 of the page is judged as a **scan background** and skipped directly (not extracted, not recorded); pages in the OCR domain (`ocr:true`) do not undergo full-page routing/table/formula detection.
@@ -149,7 +149,8 @@ Handling:
 ## 8. Image Optimization
 
 - Rendering category (full_page / crop): control the render dpi/scale so the **longest side ≤ 1800px** (`MAX_IMAGE_DIM`), pure fitz, deterministic;
-- Embedded images: keep the original bytes from `extract_image` (PNG with alpha preserved — EPUB supports it), no recompression; Pillow resampling/JPEG quantization left as extension points (requires new dependencies, not done this round).
+- Embedded images: only opaque `DeviceRGB`/`DeviceGray` without SMask keeps the original bytes from `extract_image`, with no recompression. Every other color space, nested `Indexed(...)`, mask, non-normal blend or drawing-time alpha is rendered from the page rectangle at native pixel size, preserving the final composited sRGB appearance. This prevents CMYK reader inconsistency, negative/blank output and lost transparency. Pillow resampling/JPEG quantization remain extension points.
+- Finished-product media QA (`qa/media.py`) is source-independent: it decodes every packaged image and blocks CMYK/four-component non-alpha images, malformed or non-sRGB ICC, ICC channel mismatch, >8-bit PNG/JPEG and PNG/JPEG decode failures. WebP/AVIF/GIF/BMP decode failures remain warnings for compatibility.
 
 ## 9. provenance Audit Extension
 

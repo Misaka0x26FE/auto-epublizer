@@ -31,11 +31,13 @@ import json
 import os
 import time
 import zipfile
+from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import httpx
+import pymupdf
 
 from ..fingerprint import used_tool
 from .inserts import InsertRecord, InsertSource, next_insert_id, write_inserts
@@ -530,6 +532,40 @@ def _parse_maybe_batched(
     return replace(result, processing_tools=[*processing_tools, *result.processing_tools])
 
 
+def _write_page_evidence(
+    raw_path: Path,
+    content_list: list[dict[str, Any]],
+    source_path: str | Path,
+) -> int:
+    """把 MinerU content_list 还原为逐页 raw 证据，供源覆盖/分区/注证据门读取。"""
+    by_page: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for item in content_list:
+        page_no = int(item.get("page_idx") or 0) + 1
+        by_page[page_no].append({key: value for key, value in item.items() if key != "page_idx"})
+    try:
+        with pymupdf.open(source_path) as doc:
+            pdf_pages = doc.page_count
+    except Exception:  # noqa: BLE001 - content_list 仍可给出已解析页数
+        pdf_pages = 0
+    page_count = max(pdf_pages, max(by_page, default=0))
+    for page_no in range(1, page_count + 1):
+        (raw_path / f"page-{page_no:03d}.json").write_text(
+            json.dumps(
+                {
+                    "page_idx": page_no,
+                    "blocks": by_page.get(page_no, []),
+                    "rtl": False,
+                    "source": str(source_path),
+                    "parser": "mineru",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+    return page_count
+
+
 def read_mineru(
     path: str | Path,
     *,
@@ -576,10 +612,11 @@ def read_mineru(
         )
         (mineru_dir / "full.md").write_text(result.markdown, encoding="utf-8")
         write_inserts(raw_path, records)
-
-    page_count = max(
-        (int(item.get("page_idx") or 0) + 1 for item in result.content_list), default=0
-    )
+        page_count = _write_page_evidence(raw_path, result.content_list, path)
+    else:
+        page_count = max(
+            (int(item.get("page_idx") or 0) + 1 for item in result.content_list), default=0
+        )
     units = aggregate_mineru_chapters(segments, book_title=book_title)
     return SourceDocument(
         title=book_title,

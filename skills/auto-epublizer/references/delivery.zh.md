@@ -17,6 +17,7 @@
 ```bash
 auto-epublizer preprocess          # 幂等刷新 facts（对账以当前产物为准，不用旧快照）
 auto-epublizer qa                  # 确认 released=True；released_reason=ok
+auto-epublizer qa --viewport       # 显式跑 320/360/390px Chromium 渲染门；缺浏览器即失败
 ```
 
 ## 1. 工具对账复核（读 report.json）
@@ -30,6 +31,8 @@ auto-epublizer qa                  # 确认 released=True；released_reason=ok
 | `align_md_drift` | 0（译文正文与对照表一致） |
 | `g0_terminology_open` / `g0_structure_open` | 0 / 0 |
 | `glossary_conflicts_open` / `catalog_unresolved_open` | 0 / 0 |
+| `source_coverage` / `note_inventory` / `index_audit` / `semantic_audit` | 无 error；候选逐条回源处置 |
+| `viewport_checked` / `viewport_ok` | 显式验收时 true / true；未跑不得写“已渲染验收” |
 | `W_INSERT_NO_DESC` / `W_REPAIR_UNRESOLVED` / `W_REPAIR_STALE_UNIT` / `W_DELIVERY_AUDIT_MISSING` | 逐条过目处置（见 §4） |
 
 error 级溯源发现（`provenance_findings`）必须清零；warning 逐条判读。
@@ -57,7 +60,8 @@ mkdir -p /tmp/epub-check && cd /tmp/epub-check && unzip -o <slug>.epub
 
 ## 3. 人肉核对
 
-- 封面：`cover-image` 指向正确图、无裁切异常；
+- 封面：`cover-image` 指向正确图、无裁切异常；生成封面还须核对登记 SHA、设计摘要与包内字节；
+- 窄屏：`qa --viewport` 零溢出、零表格越界、CJK 无斜体；宽表/长 URL 在内容层解决，不靠负边距巧盖；
 - 元数据：`dc:title/creator/translator/language` vs 版权页（预处理期已用 `meta` 写回，
   此处复核）；
 - landmarks：frontmatter/bodymatter/backmatter 指向存在的文档。
@@ -90,6 +94,11 @@ mkdir -p /tmp/epub-check && cd /tmp/epub-check && unzip -o <slug>.epub
 
 ## 7. 交付记录（强制）
 
+写记录前必须完成实际阅读：`reviews/**/reading-log.md` 逐单元记录位置/块号或句数、
+发现与处置；修复后复读，阅读时间晚于最终 structured/translation/EPUB 改动。
+`scope:"full"` 不得超出记录覆盖；>10 单元按 G1 分层，高风险章通读。
+打包脚本按 mtime 选最新日志，拒绝单元 ID 子串冒充覆盖、缺位置/处置或旧日志。
+
 写 `reviews/delivery-<YYYYMMDD-HHMMSS>.md`（存在该文件后 qa 不再提示
 `W_DELIVERY_AUDIT_MISSING`）：
 
@@ -111,7 +120,9 @@ mkdir -p /tmp/epub-check && cd /tmp/epub-check && unzip -o <slug>.epub
 - 修复循环轮次：0（或 N）
 - 产物清单与同步：本地/备份/云盘/仓库（字节核对结果）
 - 检查性质：逐项标明重做/沿用；沿用须证实输入摘要及检查规则未变
-- 源件身份：实际 source/ 哈希与登记对比；外部 sources/ 缺失记未知，不写三方一致
+- 源件身份：实际 source/ 完整 sha256 与登记对比；外部 sources/ 缺失记未知，不写三方一致
+- 成品身份：当前 EPUB 完整 sha256、字节数、版本号（vMAJOR.MINOR.PATCH）与变更级别/理由
+- 版本一致性：README、交付审计、MANIFEST、git tag 按同一版本口径核对
 - 机械门禁全绿 ≠ 内容已验收：已检查范围、未知项与尚待人工核证事项
 ```
 
@@ -127,8 +138,8 @@ mkdir -p /tmp/epub-check && cd /tmp/epub-check && unzip -o <slug>.epub
 
 若交付印刷 PDF：PDF 与 `<pdf>.manifest.json` 是 **派生件**，不在 EPUB `qa` 摘要内；
 用 `pdf-verify --pdf <path> --json` 核对源 EPUB/PDF 哈希、页数与参数，并在交付记录中
-登记 `pdf.sha256`。清单损坏、源件缺失或 PDF 被改动都必须失败，不能以“EPUB 仍能构建”
-代替派生件对账。
+登记 `pdf.sha256`。EPUB 重建后旧 PDF／旧清单会被 `qa` 的 `E_PDF_STALE` 阻断；清单损坏、
+源件缺失或 PDF 被改动都必须失败，不能以“EPUB 仍能构建”代替派生件对账。
 
 ## 9. 经验沉淀
 

@@ -1,4 +1,4 @@
-<!-- i18n: source=epub-template-spec.zh.md sha256=2b457180d38d270c531d2b60caa8c2b64dab013faec7879d23dad2362412bb00 -->
+<!-- i18n: source=epub-template-spec.zh.md sha256=bc43c28728cf6e6e1d993b4a9d16743bd6ae763b51869d1775897caf0ad5692c -->
 > **English** | [中文](epub-template-spec.zh.md)
 
 # EPUB File Spec: Unstyled Standard Template + Limited Themes
@@ -117,6 +117,21 @@ selectors (`p`). Per-book styles are whitelist-limited and must not bypass this 
   not the theme paragraph gap. P3 scopes the rules per component; until then this spec does
   not claim "components are independent" as implemented fact.
 
+### 4.3 Build-Time Conservative Compatibility Contract (2026-12-12)
+
+Compatibility is a **builder contract**, not an extra per-book QA workflow. Before writing
+the ZIP, `build_epub` validates the final XHTML, CSS and media list and rejects:
+
+- scripts and inline event handlers;
+- remote/data/file resource loads and active embeds;
+- CSS at-rules, `url()`, active CSS, grid/flex/fixed positioning, viewport units and custom
+  properties;
+- `font-family`/`font-size` declarations and packaged font files.
+
+There is no `qa --compat`, no per-book compatibility report and no mandatory multi-engine
+run after translation. Multi-engine harnesses, when used, belong to tool-repository fixtures
+and CI only. The existing `qa --viewport` remains an explicit local diagnostic option.
+
 ### Deviation of the Current Implementation (✅ Fixed 2026-09-04)
 
 `_STYLE_CSS` in `build/__init__.py` has been slimmed: removed `font-family`, `font-size`,
@@ -195,16 +210,22 @@ _STYLE_CSS (§4.1 functional rules)
 ```
 
 All three are concatenated in that order into a single `OEBPS/style.css`; later declarations
-of equal specificity override earlier ones. Artifact freshness still depends on the style
-digest: a theme or per-book style change must rebuild and re-run digest validation, and
-historical release records are never overwritten. The sample book and baseline under
+of equal specificity override earlier ones. **The third layer is omitted by default**: do not
+provide per-book CSS without an explicit special typography requirement. Negative
+margin/padding/text-indent, position, float and other declarations that can push content out
+of the text frame are rejected by the whitelist; long-string wrapping and table shrinking are
+covered by the base functional style. Artifact freshness still depends on the style digest: a
+theme or per-book style change must rebuild and re-run digest validation, and historical
+release records are never overwritten. The sample book and baseline under
 `tests/fixtures/typography/` support before/after comparison.
 
 ### 5.5 EPUB Acceptance Matrix (Proposed; "supported" only after P4/P8 measurements)
 
 | Level | Values | Status |
 |---|---|---|
-| Browser-simulated widths | 320 / 600 / 768 CSS px, three themes, default and 200% font size | pending P4 |
+| Build-time conservative compatibility | final XHTML/CSS/media validation before ZIP write | enforced on every build; no extra command or report |
+| Chromium narrow-viewport gate | `qa --viewport`, 320 / 360 / 390 CSS px; page/element/table overflow and CJK italics | implemented, explicit opt-in; missing browser fails |
+| Browser combination matrix | 600 / 768 CSS px, three themes, default and 200% font size | tool-repository fixture/CI only; pending P4 |
 | Reading systems | Thorium and KOReader (record actual versions) | not measured |
 | Dark mode / font substitution | representative samples | not measured |
 | Structural acceptance | EPUBCheck zero errors + notes/media/TOC/content reconciliation | enforced per build |

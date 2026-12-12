@@ -45,6 +45,23 @@ def _package(tmp_path: Path, md: str, media: list[tuple[str, bytes]] | None = No
     )
 
 
+def test_insert_content_desc_becomes_epub_alt(tmp_path: Path) -> None:
+    media_root = tmp_path / "media"
+    media_root.mkdir()
+    (media_root / "p001-img01.png").write_bytes(PNG)
+    rewritten, media, dropped = collect_media(
+        "# Book\n\n![p001-img01](raw/media/p001-img01.png)\n",
+        media_root,
+        descriptions={"media/p001-img01.png": "页面上的历史人物合影"},
+    )
+    assert not dropped and media
+    assert "![页面上的历史人物合影](media/p001-img01.png)" in rewritten
+    out = _package(tmp_path, rewritten, media)
+    with zipfile.ZipFile(out) as zf:
+        root = ET.fromstring(zf.read("OEBPS/ch01.xhtml"))
+    assert root.find(f".//{XHTML}img").get("alt") == "页面上的历史人物合影"
+
+
 def test_table_hashes_survive_packaging_and_audit(tmp_path: Path) -> None:
     out = _package(tmp_path, "# Book\n\n| Number | Code |\n| --- | --- |\n| # 1 | `# comment` |\n")
     with zipfile.ZipFile(out) as zf:

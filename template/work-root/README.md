@@ -17,6 +17,7 @@
 ├── auto-epublizer/     # 官方 main 源码 + .venv；只用于 CLI，绝不放书或书籍提交
 ├── config.example.yaml # 配置模板（复制为 config.yaml；workspaces_dir=./workspaces）
 ├── inbox/              # 收件箱：只放「尚未开工」的源文件（原名原字节）
+│   └── ignore/         # 已按 sha256 归档的收件箱副本（非权威副本）
 ├── sources/            # 送审暂存：inbox 文件按 <slug>.<ext> 复制一份，供 preprocess
 ├── workspaces/         # 每书一个工作区 <slug>/（由 CLI 生成）
 ├── docs/               # 过程文档：计划 / 规范 / 审计 / 交接 / 工作台账
@@ -27,8 +28,10 @@
 
 1. 定 slug（书名取短横线小写）→ `cp inbox/<原名> sources/<slug>.<ext>`
 2. `"$AEP_CLI" preprocess sources/<slug>.<ext> --workspace ./workspaces`
-3. 源已入库（`source_sha256` 写入 `publication.json`）后，收件箱副本即视为已处理；
-4. 若入库前对源做过加工（注入书签 / 格式转换），用 `--original <原件>` 把**未改动的交付
+3. 源已入库（`source_sha256` 写入 `publication.json`）后，收件箱副本即视为已处理，**当次**运行
+   `python3 docs/check_inbox.py --apply` 移入收件箱下的 ignore 暂存区；不删字节、不等交付；
+4. “不动收件箱”只约束未开工件；已开工件滞留顶层会让 `inbox=未开工` 的语义失真；
+5. 若入库前对源做过加工（注入书签 / 格式转换），用 `--original <原件>` 把**未改动的交付
    原件**归档到工作区 `references/user/`。
 
 ## 跨书索引
@@ -48,17 +51,19 @@ python3 docs/build_ledger.py --cli "$AEP_CLI" # 保留人工列后重算，见�
 - 每书一个独立 git 仓库（工作区内 `git init`、全量入库，默认私有远端）；
 - `inbox/` 与 `sources/` 只做暂存，不入库。
 
-## 四个离线操作工具
+## 五个离线操作工具
 
-四个脚本只用 Python 3.11+ 标准库。`pack_outbox.py`、`build_ledger.py` 还需安装真实
+五个脚本只用 Python 3.11+ 标准库。`pack_outbox.py`、`build_ledger.py` 还需安装真实
 `auto-epublizer` CLI；未激活环境时用 `--cli /绝对路径/auto-epublizer`。不接 LLM、不联网，
 不自动 stage/push。脚本默认路径按**脚本所在工作根**确定，与当前 shell 目录无关；
 显式相对参数则相对于当前 shell 目录。先生成台账，再检查引用它的文档：
 
 ```bash
 python3 docs/build_ledger.py --cli "$AEP_CLI" --workspace workspaces --output docs/工作台账.md
-python3 docs/pack_outbox.py --cli "$AEP_CLI" workspaces/book-a workspaces/book-b --batch 2026-10-17
+python3 docs/pack_outbox.py --cli "$AEP_CLI" workspaces/book-a workspaces/book-b \
+  --batch 2026-12-12-batch-v1.2.1 --version-note 1.2.1=PATCH:订正并复读
 python3 docs/check_doc_links.py --root .
+python3 docs/check_inbox.py
 python3 docs/check_tracked.py --repo workspaces/book-a
 ```
 
@@ -70,6 +75,11 @@ python3 docs/check_tracked.py --repo workspaces/book-a
   复制后逐件对源和副本 SHA256、真实状态、报告快照再次核对，全部一致才通过临时文件
   原子发布 `outbox/<batch>/MANIFEST.md`。清单写失败不得留下完成标记；中途失败可能留下
   **无清单**目录。人工核证后换新批次，不要把残件当交付，操作期间不要并发修改工作区。
+  批次名带 `-vX.Y.Z` 或传 `--version` 时，必须有 `VERSION_NOTES`／`--version-note`
+  的 MAJOR/MINOR/PATCH 与理由，缺条目整批拒绝。最新 `delivery-*.md` 必须绑定当前源和
+  EPUB 的完整 SHA256 与版本，`README.md` 必须绑定当前源 SHA256 与版本；旧审计不能给
+  新字节背书。`reading-log.md` 按 mtime 选最新，逐单元完整 ID 匹配，位置/数量与发现/
+  处置列缺一不可，且阅读时间必须晚于最终 structured/translation/EPUB 改动。
 - **台账**：真正调用 `ledger`，保留机器单元格原值，仅按唯一稳定 `slug` 搬回
   `批次/领域/摘要/最后修改` 四个人工列（不存在的列补上；转义 `\|` 原样保留）。
   不按书名/行序、不重新计算放行数、不猜旧表列位。`slug` 应稳定且在扫描范围内唯一；
@@ -82,6 +92,8 @@ python3 docs/check_tracked.py --repo workspaces/book-a
   EPUB 内部成员；不校验锚点、不请求网络。缺失引用和未定义显式引用均失败。
   Markdown 脚注正文中的真实链接和普通 HTML 文档链接也须核对，不把注文文本当路径。
   刚生成时台账未创建，`AGENTS.md` 对它的引用会如实报断链；先运行台账工具。
+- **收件箱对账**：按 `workspaces/*/source/*` 的实际字节建 sha256 索引；inbox 顶层命中即
+  视为已开工，默认退出 1，`--apply` 移入 `inbox/ignore/`，同名不覆盖、不删字节；
 - **Git 对账**：`--repo` 必须是实际 Git 根；每本书独立 Git 时逐本运行，工作根有仓库也可
   单独检查。只读核对跟踪文件、磁盘、ignored、untracked 与 missing，并按顶层汇总 ignored。
   未跟踪、跟踪但缺失、无法归类及意外 ignored 都退出非零。默认独立忽略允许规则只有
@@ -91,7 +103,7 @@ python3 docs/check_tracked.py --repo workspaces/book-a
   （一行一条、`#` 注释；`*` 不跨目录、`**` 跨层，尾 `/` 表示子树）。
   不得以 `.gitignore` 作为允许清单。失败时先核证保密边界，**绝不要为消警把 secret 加 Git**。
 
-这四项检查是操作护栏，不替代逐书 QA 或内容核证；失败均返回非零，不会自动修文件或放行。
+这五项检查是操作护栏，不替代逐书 QA 或内容核证；失败均返回非零，不会自动修文件或放行。
 
 ## 反馈贡献（issue + PR，默认仅本地草稿）
 

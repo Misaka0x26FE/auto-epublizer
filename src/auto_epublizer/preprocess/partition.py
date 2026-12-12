@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import Any
@@ -35,7 +36,12 @@ _HEADING_RE = re.compile(r"^#{1,6}\s+")
 _ANCHOR_RE = re.compile(r"\[\]\{#[^}]*\}")
 _SPAN_ONLY_RE = re.compile(r"^:::\s*(\{[^}]*\})?\s*$")
 _IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
-_QUOTE_RE = re.compile(r"^>\s?")
+_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_LIST_RE = re.compile(r"^[-+*]\s+")
+_INLINE_CODE_RE = re.compile(r"(`+)(.*?)\1")
+_ASTERISK_EMPHASIS_RE = re.compile(r"\*{1,3}(?=\S)(.+?)(?<=\S)\*{1,3}")
+_UNDERSCORE_EMPHASIS_RE = re.compile(r"(?<!\w)_{1,3}(?=\S)(.+?)(?<=\S)_{1,3}(?!\w)")
+_QUOTE_RE = re.compile(r"^>\s+")
 _FOLIO_RE = re.compile(r"(?:[0-9]{1,5}|[ivxlcdm]{1,8})", re.I)
 _TASK_FILE = "source-tasks.json"
 
@@ -135,8 +141,9 @@ def next_cleanup_task(store: RunStore, structured: dict[str, str | None]) -> dic
 
 
 def _norm(text: str) -> str:
-    """身份规范化：只折叠空白，不做同义/近似匹配（近似会吞掉真实差异）。"""
-    return re.sub(r"\s+", "", text)
+    """身份规范化：Unicode 兼容形式、软连字符与空白；不做同义/近似匹配。"""
+    normalized = unicodedata.normalize("NFKC", text or "").replace("\u00ad", "")
+    return re.sub(r"\s+", "", normalized)
 
 
 def _dest_text(line: str) -> str:
@@ -144,8 +151,13 @@ def _dest_text(line: str) -> str:
     text = line.strip()
     text = _HEADING_RE.sub("", text)
     text = _QUOTE_RE.sub("", text)
+    text = _LIST_RE.sub("", text)
     text = _ANCHOR_RE.sub("", text)
     text = _IMAGE_RE.sub("", text)
+    text = _LINK_RE.sub(r"\1", text)
+    text = _INLINE_CODE_RE.sub(r"\2", text)
+    text = _ASTERISK_EMPHASIS_RE.sub(r"\1", text)
+    text = _UNDERSCORE_EMPHASIS_RE.sub(r"\1", text)
     return text.strip()
 
 
@@ -221,14 +233,28 @@ def _destination_lines(store: RunStore) -> list[dict[str, Any]]:
     return items
 
 
-def _noise_texts(store: RunStore) -> set[str]:
-    """只有 catalog 明确 excluded/absent 且写明理由的文本才算已批准噪声。"""
+def _noise_rules(store: RunStore) -> tuple[set[str], set[str], set[tuple[str, int]]]:
+    """返回 catalog 批准的精确文本、raw 页与 raw 块作用域噪声。"""
     rows = read_catalog(store) or []
-    return {
-        _norm(str(row.get("item") or ""))
-        for row in rows
-        if row.get("status") in ("excluded", "absent") and str(row.get("note") or "").strip()
-    }
+    texts: set[str] = set()
+    pages: set[str] = set()
+    blocks: set[tuple[str, int]] = set()
+    for row in rows:
+        if (
+            row.get("status") not in ("excluded", "absent")
+            or not str(row.get("note") or "").strip()
+        ):
+            continue
+        item = _norm(str(row.get("item") or ""))
+        if item:
+            texts.add(item)
+        for token in re.split(r"[|,]\s*", str(row.get("locator") or "")):
+            if re.fullmatch(r"page-\d+\.json", token):
+                pages.add(token)
+            match = re.fullmatch(r"(page-\d+\.json)#block-(\d+)", token)
+            if match:
+                blocks.add((match.group(1), int(match.group(2))))
+    return texts, pages, blocks
 
 
 def _cleanup_candidates(
@@ -238,13 +264,13 @@ def _cleanup_candidates(
     by_page: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for row in entries:
         by_page[row["raw_file"]].append(row)
-    repeated_heads = Counter(_norm(rows[0]["text"]) for rows in by_page.values())
+    repeated_heads = Counter(rows[0]["norm"] for rows in by_page.values())
     destination_texts = {row["norm"] for row in destinations}
     out = []
     for rows in by_page.values():
         head = rows[0]
         head_removed = head["destination"] == "noise" or (
-            head["destination"] == "unresolved" and repeated_heads[_norm(head["text"])] >= 2
+            head["destination"] == "unresolved" and repeated_heads[head["norm"]] >= 2
         )
         sizes = Counter()
         block_sizes = Counter(row["block"] for row in rows)
@@ -257,7 +283,7 @@ def _cleanup_candidates(
             if row["destination"] != "unresolved":
                 continue
             size, text = row["font_size"], row["text"]
-            after_head = index == 1 and head_removed and _norm(text) != _norm(head["text"])
+            after_head = index == 1 and head_removed and row["norm"] != head["norm"]
             if after_head and row["block"] == head["block"] and _FOLIO_RE.fullmatch(text):
                 continue
             heading = (
@@ -273,7 +299,7 @@ def _cleanup_candidates(
                 continue
             # 已接合的原始折行常不再逐行匹配。仅用相邻原行的精确拼接排除候选。
             if any(
-                _norm("".join(item["text"] for item in rows[start:end])) in destination_texts
+                "".join(item["norm"] for item in rows[start:end]) in destination_texts
                 for start in range(max(0, index - 3), index + 1)
                 for end in range(index + 1, min(len(rows), start + 4) + 1)
                 if end - start > 1
@@ -291,11 +317,218 @@ def _cleanup_candidates(
     return out
 
 
+def _joins_with_discretionary_hyphen(left: str, right: str) -> bool:
+    """仅把行末连字符后接小写字母视为可选断词；大写边界保持精确匹配。"""
+    return bool(
+        re.search(r"[^\W\d_]-$", left.strip(), re.UNICODE)
+        and re.match(r"[^\W\d_]", right.strip(), re.UNICODE)
+        and right.strip()[0].islower()
+    )
+
+
+def _claim_reflowed_blocks(
+    entries: list[dict[str, Any]],
+    destinations: list[dict[str, Any]],
+    claimed: set[int],
+    counts: dict[str, int],
+) -> None:
+    """把同一原块内拆/合的源行按完整目标行区间对位；重复出现逐次消费。"""
+    by_block: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
+    for entry in entries:
+        if entry["destination"] == "unresolved":
+            by_block[(entry["raw_file"], entry["block"])].append(entry)
+
+    destination_runs: list[dict[str, Any]] = []
+    for unit in dict.fromkeys(item["unit"] for item in destinations):
+        indices = [index for index, item in enumerate(destinations) if item["unit"] == unit]
+        run: list[int] = []
+        for index in indices:
+            if index in claimed:
+                if run:
+                    destination_runs.append({"unit": unit, "indices": run})
+                    run = []
+                continue
+            if run:
+                previous = destinations[run[-1]]
+                current = destinations[index]
+                if current["line"] != previous["line"] + 1:
+                    destination_runs.append({"unit": unit, "indices": run})
+                    run = []
+            run.append(index)
+        if run:
+            destination_runs.append({"unit": unit, "indices": run})
+
+    runs_by_line_prefix: dict[str, set[int]] = defaultdict(set)
+    for run_index, destination_run in enumerate(destination_runs):
+        text = "".join(destinations[index]["norm"] for index in destination_run["indices"])
+        offset = 0
+        for index in destination_run["indices"]:
+            prefix = text[offset : offset + 8]
+            if prefix:
+                runs_by_line_prefix[prefix].add(run_index)
+            offset += len(destinations[index]["norm"])
+
+    for rows in by_block.values():
+        runs: list[list[dict[str, Any]]] = []
+        current: list[dict[str, Any]] = []
+        for row in rows:
+            if row["destination"] == "unresolved":
+                current.append(row)
+            elif current:
+                runs.append(current)
+                current = []
+        if current:
+            runs.append(current)
+        for source_run in runs:
+            norm_parts = [row["norm"] for row in source_run]
+            norm = "".join(norm_parts)
+            pattern_parts: list[str] = []
+            discretionary = False
+            first_discretionary_at: int | None = None
+            offset = 0
+            for index, part in enumerate(norm_parts):
+                if index + 1 < len(source_run) and _joins_with_discretionary_hyphen(
+                    source_run[index]["text"], source_run[index + 1]["text"]
+                ):
+                    pattern_parts.append(re.escape(part.removesuffix("-")))
+                    pattern_parts.append("-?")
+                    discretionary = True
+                    if first_discretionary_at is None:
+                        first_discretionary_at = offset + len(part.removesuffix("-"))
+                else:
+                    pattern_parts.append(re.escape(part))
+                offset += len(part)
+            pattern = re.compile("".join(pattern_parts)) if discretionary else None
+            matches: list[tuple[int, list[int], dict[str, Any]]] = []
+            if (
+                len(norm) >= 8
+                and len(norm_parts[0]) >= 8
+                and (first_discretionary_at is None or first_discretionary_at >= 8)
+            ):
+                candidate_runs = [
+                    destination_runs[index] for index in runs_by_line_prefix.get(norm[:8], set())
+                ]
+            else:
+                candidate_runs = destination_runs
+            for destination_run in candidate_runs:
+                available = [index for index in destination_run["indices"] if index not in claimed]
+                contiguous: list[list[int]] = []
+                for index in available:
+                    if (
+                        contiguous
+                        and destinations[index]["line"]
+                        == destinations[contiguous[-1][-1]]["line"] + 1
+                    ):
+                        contiguous[-1].append(index)
+                    else:
+                        contiguous.append([index])
+                for indices in contiguous:
+                    text = "".join(destinations[index]["norm"] for index in indices)
+                    spans: set[tuple[int, int]] = set()
+                    position = text.find(norm)
+                    while position != -1:
+                        spans.add((position, position + len(norm)))
+                        position = text.find(norm, position + 1)
+                    if pattern is not None:
+                        spans.update(match.span() for match in pattern.finditer(text))
+                    for position, end in sorted(spans):
+                        offset = 0
+                        touched: list[int] = []
+                        bounds: dict[int, tuple[int, int]] = {}
+                        for index in indices:
+                            item = destinations[index]
+                            item_end = offset + len(item["norm"])
+                            if position < item_end and end > offset:
+                                touched.append(index)
+                                bounds[index] = (offset, item_end)
+                            offset = item_end
+                        if touched:
+                            first, last = touched[0], touched[-1]
+                            if position == bounds[first][0] and end == bounds[last][1]:
+                                matches.append((first, touched, destinations[first]))
+            if not matches:
+                if len(source_run) >= 2 and len(norm) >= 12:
+                    partial = [
+                        (index, item)
+                        for index, item in enumerate(destinations)
+                        if index not in claimed and norm in item["norm"]
+                    ]
+                    if len(partial) == 1:
+                        destination_index, destination = partial[0]
+                        claimed.add(destination_index)
+                        for row in source_run:
+                            row["destination"] = destination["kind"]
+                            row["unit"] = destination["unit"]
+                            row["line"] = destination["line"]
+                            row["end_line"] = destination["line"]
+                            row["reflowed"] = True
+                            counts["unresolved"] -= 1
+                            counts[destination["kind"]] += 1
+                continue
+            _first, touched, destination = min(matches, key=lambda match: match[0])
+            for index in touched:
+                claimed.add(index)
+            for row in source_run:
+                row["destination"] = destination["kind"]
+                row["unit"] = destination["unit"]
+                row["line"] = destination["line"]
+                row["end_line"] = destinations[touched[-1]]["line"]
+                row["reflowed"] = True
+                counts["unresolved"] -= 1
+                counts[destination["kind"]] += 1
+
+
+def _claim_page_line_merges(
+    entries: list[dict[str, Any]],
+    destinations: list[dict[str, Any]],
+    claimed: set[int],
+    counts: dict[str, int],
+) -> None:
+    """同页相邻源块被并入单一目标行时，按完整原文唯一包含关系对位。"""
+    by_page: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for entry in entries:
+        by_page[entry["raw_file"]].append(entry)
+    for rows in by_page.values():
+        runs: list[list[dict[str, Any]]] = []
+        current: list[dict[str, Any]] = []
+        for row in rows:
+            if row["destination"] == "unresolved":
+                current.append(row)
+            elif current:
+                runs.append(current)
+                current = []
+        if current:
+            runs.append(current)
+        for source_run in runs:
+            if len(source_run) < 2:
+                continue
+            norm = "".join(row["norm"] for row in source_run)
+            if len(norm) < 12:
+                continue
+            matches = [
+                (index, item)
+                for index, item in enumerate(destinations)
+                if index not in claimed and norm in item["norm"]
+            ]
+            if len(matches) != 1:
+                continue
+            destination_index, destination = matches[0]
+            claimed.add(destination_index)
+            for row in source_run:
+                row["destination"] = destination["kind"]
+                row["unit"] = destination["unit"]
+                row["line"] = destination["line"]
+                row["end_line"] = destination["line"]
+                row["reflowed"] = True
+                counts["unresolved"] -= 1
+                counts[destination["kind"]] += 1
+
+
 def collect_partition(store: RunStore) -> dict[str, Any]:
     """逐行分区账本；默认只读，任务快照由调用方显式保存。"""
     source, digests, reason = _source_lines(store.structured_dir / "raw")
     destinations = _destination_lines(store)
-    noise = _noise_texts(store)
+    noise, noise_pages, noise_blocks = _noise_rules(store)
     if reason is not None:
         return {
             "status": "unknown",
@@ -319,8 +552,13 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
     counts = {"body": 0, "note": 0, "noise": 0, "unresolved": 0}
     for item in source:
         destination: dict[str, Any] | None = None
+        scoped_noise = (
+            item["raw_file"] in noise_pages or (item["raw_file"], item["block"]) in noise_blocks
+        )
         queue = queues.get(item["norm"])
-        if queue:
+        if scoped_noise:
+            counts["noise"] += 1
+        elif queue:
             index = queue.popleft()
             destination = destinations[index]
             claimed.add(index)
@@ -337,12 +575,13 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
                 "block": item["block"],
                 "span": item["span"],
                 "text": item["text"],
+                "norm": item["norm"],
                 "font_size": item["font_size"],
                 "bbox": item["bbox"],
                 "destination": (
                     destination["kind"]
                     if destination
-                    else ("noise" if item["norm"] in noise else "unresolved")
+                    else ("noise" if scoped_noise or item["norm"] in noise else "unresolved")
                 ),
                 **(
                     {"unit": destination["unit"], "line": destination["line"]}
@@ -352,6 +591,9 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
             }
         )
 
+    _claim_reflowed_blocks(entries, destinations, claimed, counts)
+    _claim_page_line_merges(entries, destinations, claimed, counts)
+
     # 跨块拆合：按块给出「源行 → 目标行区间」，coverage 只统计有去向的行。
     by_block: dict[tuple[str, int], list[dict[str, Any]]] = defaultdict(list)
     for entry in entries:
@@ -360,26 +602,33 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
     for (raw_file, block), rows in sorted(by_block.items()):
         matched = [row for row in rows if "unit" in row]
         parts: list[dict[str, Any]] = []
+        last_reflowed = False
         for position, row in enumerate(rows, start=1):
             if "unit" not in row:
+                last_reflowed = False
                 continue
             last = parts[-1] if parts else None
+            end_line = row.get("end_line", row["line"])
             if (
                 last is not None
                 and last["unit"] == row["unit"]
-                and row["line"] == last["end_line"] + 1
+                and (
+                    row["line"] == last["end_line"] + 1
+                    or (row["line"] == last["end_line"] and row.get("reflowed") and last_reflowed)
+                )
             ):
-                last["end_line"] = row["line"]
+                last["end_line"] = max(last["end_line"], end_line)
                 last["source_lines"].append(position)
             else:
                 parts.append(
                     {
                         "unit": row["unit"],
                         "start_line": row["line"],
-                        "end_line": row["line"],
+                        "end_line": end_line,
                         "source_lines": [position],
                     }
                 )
+            last_reflowed = bool(row.get("reflowed"))
         blocks.append(
             {
                 "raw_file": raw_file,
@@ -415,7 +664,7 @@ def collect_partition(store: RunStore) -> dict[str, Any]:
             "destinations": [
                 {"unit": row["unit"], "line": row["line"]}
                 for row in entries
-                if "unit" in row and _norm(row["text"]) == norm
+                if "unit" in row and row["norm"] == norm
             ],
         }
         for norm, count in seen.items()

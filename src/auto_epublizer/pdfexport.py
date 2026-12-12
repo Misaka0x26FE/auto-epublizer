@@ -1453,24 +1453,44 @@ def verify_pdf_artifact(pdf: str | Path) -> dict[str, object]:
     if not path.is_file():
         checks.append({"name": "pdf_present", "ok": False, "expected": True, "actual": False})
     else:
-        data = path.read_bytes()
-        check("pdf_sha256", (manifest.get("pdf") or {}).get("sha256"), sha256(data).hexdigest())
-        check("pdf_bytes", (manifest.get("pdf") or {}).get("bytes"), len(data))
         try:
-            with pymupdf.open(path) as doc:
-                check("pdf_pages", (manifest.get("pdf") or {}).get("pages"), doc.page_count)
-        except Exception as exc:  # PyMuPDF 对损坏件抛多种异常
+            data = path.read_bytes()
+        except OSError as exc:
             checks.append(
                 {"name": "pdf_readable", "ok": False, "expected": True, "actual": str(exc)}
             )
+        else:
+            check("pdf_sha256", (manifest.get("pdf") or {}).get("sha256"), sha256(data).hexdigest())
+            check("pdf_bytes", (manifest.get("pdf") or {}).get("bytes"), len(data))
+            try:
+                with pymupdf.open(path) as doc:
+                    check("pdf_pages", (manifest.get("pdf") or {}).get("pages"), doc.page_count)
+            except Exception as exc:  # PyMuPDF 对损坏件抛多种异常
+                checks.append(
+                    {"name": "pdf_readable", "ok": False, "expected": True, "actual": str(exc)}
+                )
     epub = Path(str((manifest.get("epub") or {}).get("path") or ""))
-    if epub.is_file():
-        check("epub_sha256", (manifest.get("epub") or {}).get("sha256"), source_sha256(epub))
-        check("epub_bytes", (manifest.get("epub") or {}).get("bytes"), epub.stat().st_size)
-    else:
+    try:
+        epub_present = epub.is_file()
+    except OSError as exc:
         checks.append(
-            {"name": "epub_present", "ok": False, "expected": str(epub), "actual": "missing"}
+            {"name": "epub_readable", "ok": False, "expected": str(epub), "actual": str(exc)}
         )
+    else:
+        if epub_present:
+            try:
+                check(
+                    "epub_sha256", (manifest.get("epub") or {}).get("sha256"), source_sha256(epub)
+                )
+                check("epub_bytes", (manifest.get("epub") or {}).get("bytes"), epub.stat().st_size)
+            except OSError as exc:
+                checks.append(
+                    {"name": "epub_readable", "ok": False, "expected": True, "actual": str(exc)}
+                )
+        else:
+            checks.append(
+                {"name": "epub_present", "ok": False, "expected": str(epub), "actual": "missing"}
+            )
     return {
         "ok": all(bool(item["ok"]) for item in checks),
         "pdf": str(path),

@@ -39,13 +39,16 @@ import functools
 import hashlib
 import json
 import os
+import posixpath
 import re
 import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pymupdf
 
@@ -1186,6 +1189,97 @@ def epub_has_cover(epub: str | Path) -> bool:
         if re.search(r'properties\s*=\s*["\'][^"\']*\bcover-image\b', tag, re.I):
             return True
     return False
+
+
+def verify_generated_cover(
+    store: RunStore, pub: Any, epub: str | Path, cfg: Any
+) -> list[dict[str, Any]]:
+    """核证生成封面登记、当前设计摘要与 EPUB 包内字节三者一致。"""
+    import zipfile
+
+    record = read_record(store)
+    if record is None:
+        return []
+    findings: list[dict[str, Any]] = []
+    rel = str(record.get("file") or "")
+    path = store.dir / rel if rel else None
+    expected = str(record.get("sha256") or "")
+    inside = bool(path is not None and path.resolve().is_relative_to(store.dir.resolve()))
+    if path is None or not inside or not path.is_file():
+        findings.append(
+            {
+                "level": "error",
+                "code": "E_COVER_RECORD_STALE",
+                "message": f"生成封面文件缺失或越出工作区：{rel}",
+            }
+        )
+    elif not expected or _digest(path.read_bytes()) != expected:
+        findings.append(
+            {
+                "level": "error",
+                "code": "E_COVER_RECORD_STALE",
+                "message": "生成封面文件与 cover-generated.json 的 sha256 不一致",
+            }
+        )
+    try:
+        spec = resolve_spec(
+            pub,
+            cfg,
+            spec_file=read_spec_file(store),
+            overrides=record.get("overrides") if isinstance(record.get("overrides"), dict) else {},
+        )
+    except CoverError as exc:
+        findings.append({"level": "error", "code": "E_COVER_DESIGN_STALE", "message": str(exc)})
+    else:
+        if record.get("design_digest") != spec.digest():
+            findings.append(
+                {
+                    "level": "error",
+                    "code": "E_COVER_DESIGN_STALE",
+                    "message": "当前元数据/设计稿与生成封面登记的设计摘要不一致，须重新生成",
+                }
+            )
+    try:
+        with zipfile.ZipFile(epub) as archive:
+            container = ET.fromstring(archive.read("META-INF/container.xml"))
+            opf_path = next(
+                node.attrib["full-path"]
+                for node in container.iter()
+                if node.tag.endswith("}rootfile")
+            )
+            opf = ET.fromstring(archive.read(opf_path))
+            cover_items = [
+                node
+                for node in opf.iter()
+                if node.tag.endswith("}item")
+                and "cover-image" in (node.get("properties") or "").split()
+            ]
+            if len(cover_items) != 1:
+                findings.append(
+                    {
+                        "level": "error",
+                        "code": "E_COVER_EPUB_MISMATCH",
+                        "message": f"EPUB cover-image 声明数应为 1，实际 {len(cover_items)}",
+                    }
+                )
+            else:
+                href = unquote(cover_items[0].get("href") or "")
+                member = (
+                    href.lstrip("/")
+                    if href.startswith("/")
+                    else posixpath.normpath(posixpath.join(posixpath.dirname(opf_path), href))
+                )
+                if not expected or _digest(archive.read(member)) != expected:
+                    findings.append(
+                        {
+                            "level": "error",
+                            "code": "E_COVER_EPUB_MISMATCH",
+                            "message": "EPUB 包内封面字节与生成封面登记不一致，须重新 build",
+                        }
+                    )
+    except (OSError, KeyError, StopIteration, zipfile.BadZipFile, ET.ParseError) as exc:
+        findings.append({"level": "error", "code": "E_COVER_EPUB_MISMATCH", "message": str(exc)})
+    return findings
 
 
 def sync_for_build(store: RunStore, pub: Any, cfg: Any) -> dict[str, Any] | None:

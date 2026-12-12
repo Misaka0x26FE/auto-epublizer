@@ -7,7 +7,7 @@ metadata:
   suite: auto-epublizer
   workspace_model: publication.json
 ---
-<!-- i18n: source=SKILL.zh.md sha256=84142cc00d7b399d82a7224ceebc0fc28790c54508f4eecfe63a27ef95153c19 -->
+<!-- i18n: source=SKILL.zh.md sha256=d2ec13f2c21bf50a5127698903b3f0c622db9cf7730769b9dc8b0cbc5552812f -->
 > **English** | [中文](SKILL.zh.md)
 
 # auto-epublizer
@@ -89,7 +89,7 @@ work-root rather than accidentally calling a global namesake. Read only the curr
 | Legacy note-reference locations (`evidence notes --unit`) and EPUB table cell comparison (`evidence table`) | `references/workflow.md` |
 | EPUB packaging, code/raw HTML, SVG/media identity, software fingerprint, production credits and nav/NCX entry | `references/build.md` |
 | Books without a source cover: generated covers (`quarto` 界栏 / `hanze-academic` 汉译学术本), `cover-spec.json` design sheet, palettes/trim sizes/formats, font fallback, source cover wins | `references/cover.md` |
-| epubcheck + unpack audit, independent body/note reconciliation, segmentation advisory, report invalidation | `references/qa.md` |
+| epubcheck + unpack audit, source/page/note/index coverage, media color, viewport render, PDF/cover freshness, independent body/note reconciliation | `references/qa.md` |
 | Genre profile (novel/academic/paper/poetry/newspaper) application | `references/style.md` |
 | Complete release-conditions set / error-code quick reference / troubleshooting interpretation | `references/invariants.md` |
 | Publishing/distributing the product (GitHub release / private distribution), rights and privacy | `references/publishing.md` |

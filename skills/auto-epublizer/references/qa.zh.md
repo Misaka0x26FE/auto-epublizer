@@ -9,8 +9,9 @@
 ## 命令
 
 ```bash
-auto-epublizer qa [--epub <path>] [--workspace <dir>]
+auto-epublizer qa [--epub <path>] [--workspace <dir>] [--viewport] [--viewport-widths 320,360,390]
 # 输出：G4 审计：pass/fail；epubcheck errors：N；passed：true/false
+# --viewport 显式启用 Chromium 窄屏渲染门；缺浏览器/进程失败会显式报错，不写成通过。
 ```
 
 ## epubcheck
@@ -90,6 +91,25 @@ agent 按文件/段索引回 `structured/raw/` 与原页逐注核证边界、续
 再按 `notes.zh.md` 完成规范 N 阶段；不得自动切注、以字号/大小写/引号或 DP 代替语义判断。
 此 warning 不直接影响 released；独立 N 身份、内容、媒体、href/backlinks hard gate 不变。
 
+## 源完整性、语义与真实渲染门（2026-12-12）
+
+这些门只读当前工作区与成品字节，不调用 LLM，也不自动改写内容。
+
+| 门 | 硬阻断 | 仅候选 / 边界 |
+|---|---|---|
+| 源件→structured | 源件缺失/越界/不可读/SHA 不符；PDF 缺 raw 页、页号重复/缺页/越界；逐行分区有未解释 `unresolved` | `E_SOURCE_*`；`W_SOURCE_BLOCK_UNMATCHED`、`W_SOURCE_DUPLICATE_PAGE`、`W_OCR_SUSPECT`；页眉/页码等只有在 `catalog.csv` 明确 `excluded`/`absent` 且写理由时才不算丢失 |
+| 源注清点 | 有注文证据却缺 `notes.json`；缺 `note_candidates.jsonl`；当前候选被漏列；候选未处置/绑定错误；`inventory=unverified` | 无正证据时保持 unknown，不冒充“已核证无注” |
+| 索引↔正文/页码 | 含页码引用的索引未声明 `page_numbers.csv`；`policy=none` 却有页码；product 口径越界页码 | `W_INDEX_LABEL_UNMATCHED`、重复标签、无法解析行只作候选；original 印刷页码超出 PDF 页数只报 `W_INDEX_PAGE_ORIGINAL_UNMAPPED`，不按固定偏移换算 |
+| 语义对齐 | 管道表格行宽与表头不一致 `E_TABLE_RAGGED` | 重复目标/源、源译长段逐字相同、源数字消失只报可定位候选，不替代审校 |
+| 成品媒体 | CMYK/无 alpha 四分量、畸形或非 sRGB ICC、ICC 分量不符、PNG/JPEG >8 bit 或解码失败 | WebP/AVIF/GIF/BMP 解码失败保留 warning；像素语义仍须读图 |
+| 窄屏渲染 | 显式 `--viewport` 后，320/360/390px 页面溢出、元素出框、表格越界、CJK `<em>/<i>` | 未启用时 `viewport_checked=false`，不声称已做真实渲染验收 |
+| 派生 PDF | `output/<slug>.pdf` 缺旁路清单或与当前 EPUB/清单不一致 `E_PDF_STALE` | PDF 目录页码由 `pdf-verify` 的 strict 检查负责 |
+| 生成封面 | 登记文件 SHA、当前设计摘要、EPUB 包内封面字节不一致 | 源封面/cover 单元优先时不拿生成封面误判源封面 |
+
+`report.json` 对应字段为 `source_coverage`、`note_inventory`、`index_audit`、
+`semantic_audit`、`viewport_*`；具体错误同时进入 `audit.findings`。源行分区可用
+`auto-epublizer evidence partition --workspace <dir> --json` 逐行定位。
+
 ## 质量报告 `report.json`
 
 ```json
@@ -108,7 +128,9 @@ agent 按文件/段索引回 `structured/raw/` 与原页逐注核证边界、续
   fidelity 前向缺块与普通长度比是 advisory，不计入）
 - 成品注释门清零（有注书：`notes_findings == 0`；`inventory=none` 时零对零）
   ——源件有注文（`structured/notes.json` 已核证，或正文有 `[^ref-…]` 标记）却没
-  `notes register` 时**硬失败**（注文门不得静默跳过）
+  `notes register` 时**硬失败**（注文门不得静默跳过）；源注候选清点缺件/漏项/未处置同样阻断
+- 源页/逐行覆盖、索引页码政策、表格行宽、派生 PDF 与生成封面一致性无 error；
+  显式启用视口门时 `viewport_ok=true`，未启用不冒充已渲染验收
 - 未决术语冲突清零（`glossary_conflicts_open == 0`；未清零 → `glossary_conflict_open`——
   回 analysis/glossary_conflicts.jsonl 裁决写回 glossary.csv 后重跑 qa）
 - 审校有效问题集合清零：`reviews/` 账本（`review/ledger.py`）的
@@ -216,6 +238,12 @@ report.json 落盘的计数字段只有 `inserts_missing_files`（进放行门�
   核对并重写 md，拆并句确认后重跑 `import` 重新登记基线。
   历史单元没有基线时报告 `align_structure_unknown`（迁移可见性，不阻断放行），第一次
   成功 `import` 后登记。
+- `E_SOURCE_PARTITION_UNRESOLVED` → 源行未进入 structured：运行 `evidence partition` 定位，补齐源行或在 `catalog.csv` 写明有理由的 excluded/absent；不得用空 catalog 假装零缺口。
+- `E_NOTE_CANDIDATES_MISSING` / `E_NOTE_CANDIDATES_INCOMPLETE` → 重跑 `notes candidates`，逐条 disposition=note/not_note 并完成稳定身份绑定。
+- `E_INDEX_PAGE_POLICY_MISSING` → 在 `preprocessing/page_numbers.csv` 声明 original/product/none、理由与映射证据。
+- `E_MEDIA_COLORSPACE` / `E_MEDIA_ICC` / `E_MEDIA_BIT_DEPTH` / `E_MEDIA_DECODE` → 回源重抽/转换为 sRGB 8-bit 后重建；不要手改 EPUB 包。
+- `E_PDF_STALE` → 从当前 EPUB 重新运行 `pdf` 生成旁路清单，再运行 `pdf-verify`。
+- `E_VIEWPORT_*` → 修内容层断行/拆表或移除不安全按书 CSS；中文强调改用非斜体。
 - `W_DELIVERY_AUDIT_MISSING` → 全部单元已构建但无交付记录：按
   `references/delivery.md` 执行交付审计并写 `reviews/delivery-<ts>.md`。
 - `W_REPAIR_UNRESOLVED` → 语义整备有未决修复（`preprocessing/repairs.jsonl`

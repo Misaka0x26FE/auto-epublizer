@@ -11,8 +11,8 @@
         "OEBPS/media/fig-wide.png": "8de0b696f333024b293c12228abf5a799f704d289873602605667fac0ca31ec4",
         "OEBPS/media/note-small.png": "8b6e9573f9bd7d2636cfc890e0c8bc547b35849d2b5ffc21dc3dd10130dcc3ef"
       },
-      "style_bytes": 774,
-      "style_sha256": "dac7a5c3e97ca5ff112692f7a0b4b6ded747f0066aa3624caf17d25d1df0a197"
+      "style_bytes": 918,
+      "style_sha256": "1f627044ccea0aa2da649f90e87d9074f75ce6bc9f18bf6c6af01f0b6f311946"
     },
     "spacious": {
       "content_sha256": "49cd75e21cd89a498ee197b30c3ef2ebf77c1247699320fcbf5818e2563fe7ef",
@@ -25,8 +25,8 @@
         "OEBPS/media/fig-wide.png": "8de0b696f333024b293c12228abf5a799f704d289873602605667fac0ca31ec4",
         "OEBPS/media/note-small.png": "8b6e9573f9bd7d2636cfc890e0c8bc547b35849d2b5ffc21dc3dd10130dcc3ef"
       },
-      "style_bytes": 864,
-      "style_sha256": "a3a6f5534a8505e921fed92c14b79679e6f4eb026304d5591f5ec92afbd2fc2b"
+      "style_bytes": 1008,
+      "style_sha256": "68b19cbc4be532f8fa428b6e5ea398ccfee92bc387a1973a95c7335bff267eb9"
     },
     "standard": {
       "content_sha256": "49cd75e21cd89a498ee197b30c3ef2ebf77c1247699320fcbf5818e2563fe7ef",
@@ -39,15 +39,15 @@
         "OEBPS/media/fig-wide.png": "8de0b696f333024b293c12228abf5a799f704d289873602605667fac0ca31ec4",
         "OEBPS/media/note-small.png": "8b6e9573f9bd7d2636cfc890e0c8bc547b35849d2b5ffc21dc3dd10130dcc3ef"
       },
-      "style_bytes": 866,
-      "style_sha256": "d510967ce123960168e4313c4a475ca885506d59a14f69b4dfb42c4a3c7bac20"
+      "style_bytes": 1010,
+      "style_sha256": "c85d6e0c7def335ac35e7d524a06e3e083e90c63f2d1864d5828429e78b6149c"
     }
   },
-  "generated_at": "2026-11-10",
+  "generated_at": "2026-12-12",
   "manifest": "tests/fixtures/typography/manifest.json",
-  "note": "版式基线：EPUB 摘要与 git 状态无关；PDF 摘要绑定 Chromium/字体环境，跨环境只比内容完整性。",
+  "note": "版式基线：2026-12-12 因 issue #109 加入长串断行/表格收缩而重录；EPUB 摘要与 git 状态无关，PDF 摘要绑定 Chromium/字体环境。",
   "pdf": {
-    "chromium": "Chromium 156.0.8078.79 for Linux Mint",
+    "chromium": "Chromium 155.0.8059.79 built on Debian GNU/Linux 13 (trixie)",
     "page_boxes_pt": [
       [
         420.0,
@@ -55,14 +55,14 @@
       ]
     ],
     "pages": 21,
-    "pdf_sha256": "6a433879bbac942fbfb0412c8ca723b33d97228c3bc6021b74eafa7fa83a5e96",
+    "pdf_sha256": "6d146e9d40342bf16228c304ce727af7de971218dc7f220676df34ec5e9fdfee",
     "pymupdf": "1.28.2",
     "size_mm": [
       148,
       210
     ],
     "text_chars": 5050,
-    "text_sha256": "2f54c94527ec22419cf86f105822547efa18c13a49bfaf56efd2cdbeb1866ebf"
+    "text_sha256": "5928b6c7af385c13e36092173824fd7ca5d16c4fef817e6ef2a29602e3d9b3d3"
   },
   "schema_version": 1
 }

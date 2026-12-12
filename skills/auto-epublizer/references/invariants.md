@@ -1,4 +1,4 @@
-<!-- i18n: source=invariants.zh.md sha256=a3f7cd0ded72b1dca88488e286a2bf6d9cd66a4615da2c7baeeb8ce7ea89e7db -->
+<!-- i18n: source=invariants.zh.md sha256=64f49db4a5c7cec80d897a887b04aa29885955c0081e61bb575c6bc146be0201 -->
 > **English** | [中文](invariants.zh.md)
 
 # Invariants quick-reference card (invariants)
@@ -97,6 +97,11 @@ marker moves to an adjacent line does not false-report; loss always reports.
 | W_RESIDUE | W | markdown/pandoc marker leftover (`![` `**` `[^` etc.) |
 | W_IMG_NO_ALT / W_IMG_FORMAT / W_IMG_LARGE / W_IMG_RATIO / W_IMG_UNCOMPRESSED | W | accessibility/compatibility/size |
 | W_EPUB_SIZE | W | total size >50MB |
+| E_MEDIA_COLORSPACE / E_MEDIA_ICC / E_MEDIA_BIT_DEPTH / E_MEDIA_DECODE | E | CMYK/malformed ICC/excessive depth/PNG-JPEG decode failure → re-extract/convert to sRGB 8-bit and rebuild |
+| E_COVER_RECORD_STALE / E_COVER_DESIGN_STALE / E_COVER_EPUB_MISMATCH | E | generated-cover record/design/package bytes disagree → regenerate and build |
+| E_PDF_STALE | E | derived PDF disagrees with current EPUB/manifest → rerun pdf from the current EPUB |
+| E_VIEWPORT_OVERFLOW / E_VIEWPORT_TABLE / E_VIEWPORT_CJK_EM / E_VIEWPORT_LOAD | E | explicit viewport gate found overflow/table overflow/CJK italics/load failure → fix content or CSS |
+| W_CJK_EMPHASIS | W | static CJK `<em>/<i>` candidate; the explicit viewport gate promotes it to an error |
 
 ### Provenance (provenance)
 
@@ -119,6 +124,19 @@ marker moves to an adjacent line does not false-report; loss always reports.
 | W_DELIVERY_AUDIT_MISSING | W | all units built but no delivery record → run the delivery audit per references/delivery.md |
 | W_REPAIR_UNRESOLVED | W | semantic repair has unresolved fixes (repairs.jsonl unresolved) → fix what can be fixed, record doubtful ones in the delivery record |
 | W_REPAIR_STALE_UNIT | W | repairs.jsonl rows reference a unit removed by a structure rebuild → historical rows can be ignored; re-attach `unresolved` rows to a surviving unit (issue #23) |
+| E_SOURCE_MISSING / E_SOURCE_PATH / E_SOURCE_IDENTITY_MISSING / E_SOURCE_UNREADABLE / E_SOURCE_SHA_MISMATCH | E | source missing/outside workspace/identity absent/unreadable/hash mismatch → restore registered bytes or re-preprocess |
+| E_SOURCE_PAGE_EVIDENCE_MISSING / E_SOURCE_PAGE_GAP / E_SOURCE_PAGE_DUPLICATE | E | PDF raw pages missing/gapped/out-of-range/duplicated → re-ingest or restore page evidence |
+| E_SOURCE_PARTITION_UNRESOLVED / E_SOURCE_PARTITION_UNKNOWN | E | source lines have no destination or partition evidence is unknown → restore structured text or record reasoned catalog rows |
+| W_SOURCE_BLOCK_UNMATCHED / W_SOURCE_DUPLICATE_PAGE / W_OCR_SUSPECT | W | source-block/duplicate-page/OCR-character candidates → verify against source pages |
+| E_SOURCE_NOTES_UNREGISTERED / E_NOTE_CANDIDATES_MISSING / E_NOTE_CANDIDATES_INCOMPLETE / E_NOTE_CANDIDATES_UNDISPOSED | E | source notes unregistered or candidate inventory missing/incomplete/undisposed → rerun notes candidates and bind |
+| E_INDEX_PAGE_RANGE / E_INDEX_PAGE_POLICY / E_INDEX_PAGE_POLICY_MISSING | E | index page range/policy conflict/missing declaration → fix index or page_numbers.csv |
+| W_INDEX_LABEL_UNMATCHED / W_INDEX_UNRESOLVED / W_INDEX_DUPLICATE_LABEL | W | index label/line/duplicate candidates → verify against source |
+| W_INDEX_PAGE_ORIGINAL_UNMAPPED | W | original printed page exceeds source PDF page count; never apply a fixed offset, verify edition/copyright page |
+| note_marker_digit / bare_note_number | W (hygiene) | note marker swallowed a page digit / bare sentence-final note number → verify against source, never auto-rewrite |
+| E_TABLE_RAGGED | E | pipe-table row width differs from header → fix structured/translation table |
+| W_ALIGN_IDENTICAL / W_ALIGN_NUMBER_MISMATCH / W_ALIGN_DUPLICATE_TARGET / W_ALIGN_DUPLICATE_SOURCE | W | copied prose/number/duplicate mismatch candidates (aggregated per unit) → adjudicate against align and source |
+| E_ALIGN_INVALID | E | unreadable align JSONL → repair the alignment table and rerun |
+| W_MEDIA_DECODE_UNSUPPORTED | W | WebP/AVIF/GIF/BMP unsupported by the current decoder → convert to PNG/JPEG or upgrade the decoder |
 
 ## 5. Condensed workspace contract
 

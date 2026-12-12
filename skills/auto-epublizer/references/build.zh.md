@@ -107,11 +107,15 @@ OPF 的 `aep:render-mode` 记录本次实际构建入口：`source`（纯源文�
 - **主题**（`--theme` / `config.output.theme`）：`standard`（1.7 行距+缩进+两端对齐+标题居中，
   默认）/ `compact`（1.4+无缩进）/ `spacious`（2.0）。只控排版微调，不声明 font-family（2026-11-04），
   无具体字体名/颜色/字号（audit 会拦：`E_THEME_FONT`/`E_THEME_COLOR`）。
-- **按书样式**（`--css` / `config.output.css`）：工作区内受限 CSS（如
-  `preprocessing/book.css`），追加在主题层之后。只允许缩进/段距/行距/对齐/字重等排版属性；
+- **按书样式**（`--css` / `config.output.css`）：**默认不提供按书 CSS**；只有明确特殊排版要求时才使用，并在交付审计说明必要性。工作区内受限 CSS（如
+  `preprocessing/book.css`）追加在主题层之后；负 margin/padding/text-indent、position、float 等可把内容推出正文框的声明直接拒绝。只允许缩进/段距/行距/对齐/字重等排版属性；
   具体字体名、字号、颜色、背景、`@` 规则与 `url()` 一律拒绝（`E_THEME_*`；外部引用另有
   `E_THEME_EXTERNAL`）。路径必须是工作区内相对文件（解析符号链接后仍在界内），上限 64 KiB；
   构建事件记 `book_css_used`（path/sha256），样式最终随 EPUB 字节进入 `artifacts_digest`。
+- **保守兼容性（构建期，2026-12-12）**：写 ZIP 前验证最终 XHTML/CSS/媒体清单；脚本、
+  事件处理器、远程／data／file 资源、活动嵌入、高风险 CSS 与打包字体在 `build` 阶段
+  以 `E_COMPAT_*` 阻断。这不是单书额外步骤：不新增 `qa --compat`，不要求每本书生成
+  兼容性报告，也不要求翻译完成后重复跑多引擎；多引擎检查只用于工具仓库 fixture/CI。
 - **封面**：cover 单元的首个图片自动成为 `cover-image`（`<meta name="cover">` +
   spine `linear="no"`）；无封面源图时 audit 提示 `W_NO_COVER`（provenance）。
   **扫描件封面**（#63）不自动取第 1 页图：`evidence source --json` 的 `cover_candidates`
@@ -119,6 +123,7 @@ OPF 的 `aep:render-mode` 记录本次实际构建入口：`source`（纯源文�
   `preprocessing/cover.json`（`{"file": "structured/raw/media/…", "evidence": "…"}`，两项必填），
   build 才按既有 cover-image 路径登记（媒体字节原样）；声明 cover 单元却无可解析图片 →
   `events.jsonl` 记 `cover_without_image`，`status --json` 的 `cover.missing=true`。
+  生成封面投入成品时，QA 还核对 `cover-generated.json` 的文件 SHA、当前设计摘要与 EPUB 包内封面字节三者一致；源封面或 cover 单元优先时不误判生成件。
 - **注释**：标准 EPUB `noteref` + `footnote`/`endnote` 语义、完整内容、可解析链接与回链、资源身份和有效登记绑定均为强制离线核证项（见 `references/notes.md`）。是否弹窗由阅读器实现和用户设置决定；始终保留可读注释区及往返跳转 fallback。
 - **目录层级**：源文标题层级（`level`）→ nav 嵌套 `<ol>` + NCX 嵌套 navPoint；  **单元内子标题锚点**（2026-09-29 起）：单元内 h2+ 标题自动获得稳定 id
   （`{unit_id}-h{n}`；显式 `{#id}` 优先），以 `file.xhtml#anchor` 作为单元条目的
@@ -133,7 +138,8 @@ OPF 的 `aep:render-mode` 记录本次实际构建入口：`source`（纯源文�
   脚注与 raw HTML 仍走专用分支；代码跨度**逐字保留**（含换行与强调符号），不交给
   通用解析改写。
 - **图片**：只缩不放大居中 + 断页（`page-break-inside: avoid`）；独立图段（alt 非空）→
-  `figure+figcaption` 图注。
+  `figure+figcaption` 图注。`raw/inserts/<id>.json` 的 `content_desc` 会优先写入 EPUB `alt`（原 alt 为空、文件名或 insert id 时），不再出现“描述已填、成品仍显示资源 id”的假完整。
+- **媒体交付格式**：PDF 抽图仅让不透明、无掩码的 DeviceRGB/DeviceGray 保留原字节；CMYK、Indexed、ICC/专色、SMask、绘制期 alpha/混合一律按页面矩形渲染为 sRGB。成品 QA 再与来源无关地阻断 CMYK、异常 ICC、>8 bit 与 PNG/JPEG 解码失败。
 - **语义标签**：引用 `>` → `blockquote`；诗行块 `|` → `p.verse`；`- ` → `ul`；
   有序列表仅当**编号从 1 起连续递增且用 `. `/`、` 分隔**时才渲染为 `<ol>`（此时自动编号恰与原编号一致）；
   其余 `N.`/`N、`/`N)` 起首的块——如校勘本异文注 `1) 2) 5)…`（数字是真实注号）——

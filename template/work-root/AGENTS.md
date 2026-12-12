@@ -30,8 +30,11 @@ clean 后才 fetch/只快进；错误分支/来源或 ahead/divergent 就停止�
 ## 流转
 
 - 新书：`inbox/` → `sources/<slug>.<ext>` → `preprocess ... --workspace ./workspaces`；
+- **开工即清场**：源件 sha256 已进入某工作区的源码目录后，inbox 顶层副本即视为已处理，当次移入收件箱下的 ignore 暂存区；不删、不改字节，不等交付。用 `python3 docs/check_inbox.py --apply` 对账；
+- “不动收件箱”只约束**未开工**件；处理中／已处理件滞留顶层属于流程缺陷；
 - 交付原件（入库前加工过）用 `preprocess --original` 归档到 `workspaces/<slug>/references/user/`；
 - 交付或状态变化时用 `python3 docs/build_ledger.py --cli "$AEP_CLI"` 更新 `docs/工作台账.md`，重算机器列并按 slug 保留人工列。
+- 打包前：最新 `delivery-*.md` 与 `README.md` 必须绑定当前源/成品 SHA 与版本；`reviews/**/reading-log.md` 逐单元记录位置/数量与发现处置，且阅读晚于最终改动；版本号必须有 MAJOR/MINOR/PATCH 说明。缺项整批拒绝，不用旧审计给新字节背书。
 
 ## 常用命令
 
@@ -41,8 +44,9 @@ clean 后才 fetch/只快进；错误分支/来源或 ahead/divergent 就停止�
 "$AEP_CLI" status --all --workspace . --json
 python3 docs/build_ledger.py --cli "$AEP_CLI"
 python3 docs/check_doc_links.py
+python3 docs/check_inbox.py
 python3 docs/check_tracked.py --repo workspaces/<slug>
-python3 docs/pack_outbox.py --cli "$AEP_CLI" workspaces/<slug> --batch <batch>
+python3 docs/pack_outbox.py --cli "$AEP_CLI" workspaces/<slug> --batch <batch>-v1.0.0 --version-note 1.0.0=MINOR:新增交付
 ```
 
 > 本模板按**生成它的 CLI 版本**适用。已有工作根升级时先 `diff` 模板与本目录，按需合并；

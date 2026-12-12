@@ -34,6 +34,8 @@ _ABBREV = re.compile(
 _LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'-]{3,}")
 _DUPLICATE_ASCII = re.compile(r"\b([A-Za-z]{2,})\s+\1\b", re.IGNORECASE)
 _DUPLICATE_CJK = re.compile(r"([\u4e00-\u9fff]{2,4})\1")
+_NOTE_MARKER_DIGIT = re.compile(r"\d[-–]?\[?\^ref-\d+")
+_BARE_NOTE_NUMBER = re.compile(r"[。！？…”」』）).!?]\s*(\d{1,3})(?=\s|$)")
 _TAIL = re.compile(r"(?:[，,、—–-]|(?:和|与|及|或|而|但是|以及|the|and|of|to|in|for))\s*$", re.I)
 _QUOTE_PAIRS = (("“", "”"), ("『", "』"), ("「", "」"), ("（", "）"), ("(", ")"), ("《", "》"))
 _SKIP_UNIT_KINDS = {"bibliography", "index", "glossary", "toc"}
@@ -129,9 +131,28 @@ def _block_findings(
     next_block: str | None,
     long_limit: int,
     exempt_terms: frozenset[str] = frozenset(),
+    has_note_markers: bool = False,
 ) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
     plain = "".join(part for is_code, part in inline_code_chunks(block) if not is_code)
+    if has_note_markers:
+        for match in _NOTE_MARKER_DIGIT.finditer(plain):
+            findings.append(
+                {
+                    "code": "note_marker_digit",
+                    "detail": {"span": list(match.span()), "text": match.group(0)},
+                }
+            )
+        for match in _BARE_NOTE_NUMBER.finditer(plain):
+            number = match.group(1)
+            if 1000 <= int(number) <= 2999:
+                continue  # 年份不是裸注号
+            findings.append(
+                {
+                    "code": "bare_note_number",
+                    "detail": {"span": list(match.span()), "number": number},
+                }
+            )
     for match in _DUPLICATE_ASCII.finditer(plain):
         findings.append(
             {
@@ -215,6 +236,7 @@ def scan_unit(
     """扫描一个单元，返回带块号/上下文/seq 区间（如可推）的候选。"""
     blocks = [block for block in _block_texts(md_text)]
     findings: list[dict[str, Any]] = []
+    has_note_markers = bool(re.search(r"\[\^ref-\d+", md_text or ""))
     for index, block in enumerate(blocks, start=1):
         if _is_code(block) or _is_table_block(block) or _is_verse_block(block):
             continue
@@ -226,6 +248,7 @@ def scan_unit(
             next_block=next_block,
             long_limit=long_limit,
             exempt_terms=exempt_terms,
+            has_note_markers=has_note_markers,
         ):
             findings.append(
                 {

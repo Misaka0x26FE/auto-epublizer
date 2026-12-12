@@ -90,6 +90,11 @@ structured/translation/align + 注释文件 + 最新审校 result.json + 成品�
 | W_RESIDUE | W | markdown/pandoc 标记残留（`![` `**` `[^` 等） |
 | W_IMG_NO_ALT / W_IMG_FORMAT / W_IMG_LARGE / W_IMG_RATIO / W_IMG_UNCOMPRESSED | W | 可访问性/兼容性/尺寸 |
 | W_EPUB_SIZE | W | 总体积 >50MB |
+| E_MEDIA_COLORSPACE / E_MEDIA_ICC / E_MEDIA_BIT_DEPTH / E_MEDIA_DECODE | E | 成品图 CMYK/异常 ICC/位深过深/PNG JPEG 解码失败 → 回源转 sRGB 8-bit 后重 build |
+| E_COVER_RECORD_STALE / E_COVER_DESIGN_STALE / E_COVER_EPUB_MISMATCH | E | 生成封面登记/设计/包内字节不一致 → 重生成并 build |
+| E_PDF_STALE | E | 派生 PDF 与当前 EPUB/清单不一致 → 从当前 EPUB 重跑 pdf |
+| E_VIEWPORT_OVERFLOW / E_VIEWPORT_TABLE / E_VIEWPORT_CJK_EM / E_VIEWPORT_LOAD | E | 显式视口门发现溢出/表格越界/CJK 斜体/加载失败 → 修内容或 CSS |
+| W_CJK_EMPHASIS | W | 静态发现 CJK `<em>/<i>` 候选；显式视口门升级为硬错误 |
 
 ### 溯源（provenance）
 
@@ -112,6 +117,19 @@ structured/translation/align + 注释文件 + 最新审校 result.json + 成品�
 | W_DELIVERY_AUDIT_MISSING | W | 全单元 built 但无交付记录 → 按 references/delivery.md 执行交付审计 |
 | W_REPAIR_UNRESOLVED | W | 语义整备有未决修复（repairs.jsonl unresolved）→ 能修则修，存疑的记录在交付记录 |
 | W_REPAIR_STALE_UNIT | W | repairs.jsonl 有行引用的单元已被结构重建删除 → 历史行可忽略；`unresolved` 行请重挂现存单元（issue #23） |
+| E_SOURCE_MISSING / E_SOURCE_PATH / E_SOURCE_IDENTITY_MISSING / E_SOURCE_UNREADABLE / E_SOURCE_SHA_MISMATCH | E | 源件缺失/越界/身份缺失/不可读/哈希不符 → 恢复登记字节或重新预处理 |
+| E_SOURCE_PAGE_EVIDENCE_MISSING / E_SOURCE_PAGE_GAP / E_SOURCE_PAGE_DUPLICATE | E | PDF raw 页缺失/缺页/越界/重复 → 重 ingest 或补源页证据 |
+| E_SOURCE_PARTITION_UNRESOLVED / E_SOURCE_PARTITION_UNKNOWN | E | 源行无去向或分区证据未知 → 补 structured 或写有理由的 catalog |
+| W_SOURCE_BLOCK_UNMATCHED / W_SOURCE_DUPLICATE_PAGE / W_OCR_SUSPECT | W | 源块/重页/OCR 字符候选 → 回原页核证 |
+| E_SOURCE_NOTES_UNREGISTERED / E_NOTE_CANDIDATES_MISSING / E_NOTE_CANDIDATES_INCOMPLETE / E_NOTE_CANDIDATES_UNDISPOSED | E | 源注未登记或候选清点缺件/漏项/未处置 → 重跑 notes candidates 并绑定 |
+| E_INDEX_PAGE_RANGE / E_INDEX_PAGE_POLICY / E_INDEX_PAGE_POLICY_MISSING | E | 索引页码越界/政策冲突/未声明 → 修索引或 page_numbers.csv |
+| W_INDEX_LABEL_UNMATCHED / W_INDEX_UNRESOLVED / W_INDEX_DUPLICATE_LABEL | W | 索引标签/行/重复候选 → 回源核证 |
+| W_INDEX_PAGE_ORIGINAL_UNMAPPED | W | 原书印刷页码超出源 PDF 页数；不得按固定偏移换算，回版权页/版次核证 |
+| note_marker_digit / bare_note_number | W（hygiene） | 注标吞页码末位/句末裸注号候选 → 回源页核证，不自动改写 |
+| E_TABLE_RAGGED | E | 管道表格行宽与表头不一致 → 修 structured/translation 表格 |
+| W_ALIGN_IDENTICAL / W_ALIGN_NUMBER_MISMATCH / W_ALIGN_DUPLICATE_TARGET / W_ALIGN_DUPLICATE_SOURCE | W | 源译照抄/数字/重复错配候选（按单元聚合） → 回 align 与源文裁决 |
+| E_ALIGN_INVALID | E | align JSONL 不可读 → 修复对照表后重跑 |
+| W_MEDIA_DECODE_UNSUPPORTED | W | WebP/AVIF/GIF/BMP 当前解码器不支持 → 转 PNG/JPEG 或升级解码器 |
 
 ## 5. 工作区契约压缩版
 

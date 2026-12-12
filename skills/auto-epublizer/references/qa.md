@@ -1,4 +1,4 @@
-<!-- i18n: source=qa.zh.md sha256=0a191743cd8c3fc48fef1143d45fa4df6d18c07273680df44818b8dd4cec9dbf -->
+<!-- i18n: source=qa.zh.md sha256=53afe3634d70e337d37c3f04f7bb5e9ed00dd649e724f7fa8a674d03cc5b94c7 -->
 > **English** | [中文](qa.zh.md)
 
 # QA (epubcheck + unpack audit)
@@ -11,8 +11,9 @@ The `qa` command performs structural QA (G4) on the finished EPUB and writes
 ## Command
 
 ```bash
-auto-epublizer qa [--epub <path>] [--workspace <dir>]
+auto-epublizer qa [--epub <path>] [--workspace <dir>] [--viewport] [--viewport-widths 320,360,390]
 # Output: G4 audit: pass/fail; epubcheck errors: N; passed: true/false
+# --viewport explicitly enables the Chromium narrow-viewport gate; a missing browser or failed process is an explicit error, never a pass.
 ```
 
 ## epubcheck
@@ -99,6 +100,25 @@ Never split automatically or substitute font size, capitalization, quotes or DP 
 judgement. This warning does not directly affect released; the independent N identity, content,
 media, href/backlink hard gate is unchanged.
 
+## Source integrity, semantic and real-render gates (2026-12-12)
+
+These gates read current workspace and product bytes only. They call no LLM and never rewrite content.
+
+| Gate | Hard failures | Candidates / limits |
+|---|---|---|
+| Source → structured | Source missing/outside workspace/unreadable/SHA mismatch; PDF missing raw pages, duplicate/gapped/out-of-range page numbers; unexplained `unresolved` rows in the line partition | `E_SOURCE_*`; `W_SOURCE_BLOCK_UNMATCHED`, `W_SOURCE_DUPLICATE_PAGE`, `W_OCR_SUSPECT`; running heads/page numbers count as approved noise only when `catalog.csv` explicitly marks them `excluded`/`absent` with a reason |
+| Source-note inventory | Note evidence without `notes.json`; missing `note_candidates.jsonl`; omitted current candidates; undisposed/misbound candidates; `inventory=unverified` | No positive evidence stays unknown, never “verified no notes” |
+| Index ↔ body/pages | Page-referencing index without `page_numbers.csv`; `policy=none` with page references; out-of-range product pages | Unmatched/duplicate/unresolved labels are candidates; original printed pages beyond PDF count only produce `W_INDEX_PAGE_ORIGINAL_UNMAPPED`, never a fixed-offset conversion |
+| Semantic alignment | Ragged pipe-table row width `E_TABLE_RAGGED` | Duplicate targets/sources, long identical source/target and missing source numbers are locatable candidates, not a substitute for review |
+| Product media | CMYK/four-component non-alpha, malformed or non-sRGB ICC, ICC channel mismatch, PNG/JPEG >8 bit or decode failure | WebP/AVIF/GIF/BMP decode failures remain warnings; pixel meaning still requires image reading |
+| Narrow viewport | With explicit `--viewport`: overflow, out-of-frame elements, table overflow or CJK `<em>/<i>` at 320/360/390 CSS px | Without the flag, `viewport_checked=false`; no real-render acceptance is claimed |
+| Derived PDF | `output/<slug>.pdf` lacks a sidecar manifest or disagrees with the current EPUB/manifest (`E_PDF_STALE`) | PDF TOC page accuracy belongs to `pdf-verify` strict checks |
+| Generated cover | Record SHA, current design digest and packaged cover bytes disagree | A confirmed source cover or cover unit takes precedence; generated-cover checks never judge a source cover |
+
+The matching `report.json` fields are `source_coverage`, `note_inventory`, `index_audit`,
+`semantic_audit` and `viewport_*`; errors also appear in `audit.findings`. Use
+`auto-epublizer evidence partition --workspace <dir> --json` for line-level source locations.
+
 ## Quality report `report.json`
 
 ```json
@@ -121,6 +141,10 @@ media, href/backlink hard gate is unchanged.
   `inventory=none`)
   Source notes present in `structured/notes.json` or registered-form body references without
   `notes register` block the operation; a malformed inventory is an error, never “no notes”.
+  Missing/omitted/undisposed source-note candidates also block.
+- No errors from source-page/line coverage, index page policy, table row width, derived PDF
+  or generated-cover consistency. When explicitly enabled, `viewport_ok=true`; otherwise no
+  real-render acceptance is claimed.
 - Unresolved terminology conflicts cleared (`glossary_conflicts_open == 0`; if not
   cleared → `glossary_conflict_open` — go back to analysis/glossary_conflicts.jsonl,
   arbitrate and write back to glossary.csv, then rerun qa)
@@ -255,6 +279,12 @@ the provenance result object and are not persisted — when a count is needed, t
   baseline once split/merge is confirmed. Historical units without a baseline appear as
   `align_structure_unknown` (migration visibility, not a release blocker) and register on the
   first successful `import`.
+- `E_SOURCE_PARTITION_UNRESOLVED` → a source line never entered structured: run `evidence partition`, restore it or record a reasoned excluded/absent row in `catalog.csv`; an empty catalog is not zero-gap evidence.
+- `E_NOTE_CANDIDATES_MISSING` / `E_NOTE_CANDIDATES_INCOMPLETE` → rerun `notes candidates`, dispose every row as note/not_note and complete stable identity binding.
+- `E_INDEX_PAGE_POLICY_MISSING` → declare original/product/none, reason and mapping evidence in `preprocessing/page_numbers.csv`.
+- `E_MEDIA_COLORSPACE` / `E_MEDIA_ICC` / `E_MEDIA_BIT_DEPTH` / `E_MEDIA_DECODE` → re-extract/convert to sRGB 8-bit and rebuild; never patch the EPUB directly.
+- `E_PDF_STALE` → rerun `pdf` from the current EPUB to produce its sidecar manifest, then run `pdf-verify`.
+- `E_VIEWPORT_*` → fix wrapping/table structure in content or remove unsafe book CSS; use non-italic CJK emphasis.
 - `W_DELIVERY_AUDIT_MISSING` → all units built but no delivery record: perform the
   delivery audit per `references/delivery.md` and write `reviews/delivery-<ts>.md`.
 - `W_REPAIR_UNRESOLVED` → semantic repair has an unresolved fix (status=unresolved in

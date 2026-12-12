@@ -10,13 +10,16 @@ build 因此不写 ``cover-image``，EPUB 书架空白，只能手工抽图改�
 
 from __future__ import annotations
 
+import hashlib
 import json
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from typer.testing import CliRunner
 
+from auto_epublizer import cover as cover_mod
 from auto_epublizer import orchestrator as orch
 from auto_epublizer.cli import app
 from auto_epublizer.preprocess.cover import (
@@ -61,6 +64,61 @@ def _page_with_image(raw: Path, name: str = "p001-page.png", data: bytes = JPEG)
         encoding="utf-8",
     )
     return f"structured/raw/media/{name}"
+
+
+def _generated_cover_fixture(tmp_path: Path, data: bytes = b"cover-bytes"):
+    store = SimpleNamespace(dir=tmp_path)
+    rel = "structured/raw/media/cover-generated.png"
+    cover_path = tmp_path / rel
+    cover_path.parent.mkdir(parents=True)
+    cover_path.write_bytes(data)
+    record_dir = tmp_path / "preprocessing"
+    record_dir.mkdir()
+    (record_dir / "cover-generated.json").write_text(
+        json.dumps(
+            {"file": rel, "sha256": hashlib.sha256(data).hexdigest(), "design_digest": "design"}
+        ),
+        encoding="utf-8",
+    )
+    epub = tmp_path / "book.epub"
+    with zipfile.ZipFile(epub, "w") as zf:
+        zf.writestr(
+            "META-INF/container.xml",
+            '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+            '<rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>',
+        )
+        zf.writestr(
+            "OEBPS/content.opf",
+            '<package xmlns="http://www.idpf.org/2007/opf"><manifest>'
+            '<item id="cover" href="images/cover.png" properties="cover-image"/>'
+            "</manifest></package>",
+        )
+        zf.writestr("OEBPS/images/cover.png", data)
+    return store, epub
+
+
+def test_generated_cover_record_and_epub_bytes_must_match(tmp_path: Path, monkeypatch) -> None:
+    store, epub = _generated_cover_fixture(tmp_path)
+    monkeypatch.setattr(
+        cover_mod, "resolve_spec", lambda *args, **kwargs: SimpleNamespace(digest=lambda: "design")
+    )
+    assert cover_mod.verify_generated_cover(store, SimpleNamespace(), epub, SimpleNamespace()) == []
+
+    with zipfile.ZipFile(epub, "w") as zf:
+        zf.writestr(
+            "META-INF/container.xml",
+            '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+            '<rootfiles><rootfile full-path="OEBPS/content.opf"/></rootfiles></container>',
+        )
+        zf.writestr(
+            "OEBPS/content.opf",
+            '<package xmlns="http://www.idpf.org/2007/opf"><manifest>'
+            '<item id="cover" href="images/cover.png" properties="cover-image"/>'
+            "</manifest></package>",
+        )
+        zf.writestr("OEBPS/images/cover.png", b"different-cover")
+    findings = cover_mod.verify_generated_cover(store, SimpleNamespace(), epub, SimpleNamespace())
+    assert any(item["code"] == "E_COVER_EPUB_MISMATCH" for item in findings)
 
 
 def test_candidates_use_magic_not_extension(tmp_path: Path) -> None:

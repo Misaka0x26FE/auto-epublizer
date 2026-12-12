@@ -1,4 +1,4 @@
-<!-- i18n: source=quality-control.zh.md sha256=66c8adc235bb1e8780275c226a0d34090d417ca3c5c27178de2e9764ac7cd8c2 -->
+<!-- i18n: source=quality-control.zh.md sha256=7102190e2fec44b4c259925300b99f55de9c9e9835368ba202b4920d1ec6520d -->
 > **English** | [中文](quality-control.zh.md)
 
 # Quality-Control Process Design (auto-epublizer)
@@ -165,6 +165,7 @@ Autofix (optional): first write a recoverable index `reviews/<ts>/autofix/index.
   - internal anchors resolvable (`E_ANCHOR`, including footnote noteref→footnote) + footnote backlinks (`E_FN_BACKLINK`);
   - media: empty alt (`W_IMG_NO_ALT`), format compatibility (`W_IMG_FORMAT`), oversized/overwide/overtall/uncompressed (`W_IMG_LARGE`/`W_IMG_RATIO`/`W_IMG_UNCOMPRESSED`), total EPUB size (`W_EPUB_SIZE`);
   - DC metadata missing hints (`W_META_INCOMPLETE`).
+- Source-page/line coverage, source-note candidate completeness, index page policy, table row width, product media color/ICC/depth, generated-cover consistency and derived-PDF freshness are wired into QA; explicit `qa --viewport` adds real Chromium narrow-screen rendering. See [Product quality gates (2026-12-12)](quality-gates-20261212.md).
 - Provenance audit (`qa/provenance.py`, postprocessing-spec §2): tri-lateral reconciliation, media provenance, per-segment coverage, TOC hierarchy — see G5.
 - **Finished-product presentation reconciliation** (delivery audit S1.2, `qa/provenance.py`): md image references ↔ product `<img>` (`E_MEDIA_EPUB_LOST`, closing off silent build drops), md footnote-definition count ↔ product `<aside>` count (`E_FN_EPUB_LOST`), full body-paragraph probe (`E_EPUB_PARA_LOST` + `epub_coverage`, reusing the same renderer as build); md↔align consistency fallback (`E_ALIGN_MD_DRIFT`). A reference dropped at build time is traced by writing a `media_dropped` event to `events.jsonl`.
 

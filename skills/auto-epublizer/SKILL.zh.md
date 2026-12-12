@@ -76,7 +76,7 @@ CLI 无法探测），据此选 ingest 路由（见 `references/ingest.md`）。
 | 旧注码原位与同号候选 `evidence notes --unit`、EPUB 表格逐格核对 `evidence table` | `references/workflow.md` |
 | EPUB 封装、代码/raw HTML、SVG/媒体身份、软件指纹、制作页署名与 nav/NCX 入口 | `references/build.md` |
 | 无源封面的书：生成式封面（`quarto` 界栏 / `hanze-academic` 汉译学术本）、`cover-spec.json` 设计稿、色板/开本/格式、字体降级、源封面优先 | `references/cover.md` |
-| epubcheck + 解包审计、正文/注文独立对账、注释分段疑点 advisory、报告失效 | `references/qa.md` |
+| epubcheck + 解包审计、源页/注文/索引覆盖、媒体色彩、视口渲染、PDF/封面时效、正文/注文独立对账 | `references/qa.md` |
 | 文体档案（novel/academic/paper/poetry/newspaper）应用 | `references/style.md` |
 | 放行条件全集 / 错误码速查 / 排障判读 | `references/invariants.md` |
 | 发布/分发成品（GitHub release / 私有分发）、权属与隐私 | `references/publishing.md` |

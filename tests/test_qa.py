@@ -397,27 +397,29 @@ def test_audit_zip_duplicate(tmp_path: Path) -> None:
 
 
 def test_audit_remote_img_blocks(tmp_path: Path) -> None:
-    """S1.3：img src 外链（http）→ E_IMG_REMOTE error（媒体必须打包，阅读器离线丢图）。"""
+    """S1.3：外部 EPUB 的 img src 外链（http）→ E_IMG_REMOTE error。"""
     pub = _pub()
     entries = [{"id": "ch01", "region": "body", "title": "第一章"}]
-    content = [
-        (
-            "ch01.xhtml",
-            render_document(
-                "第一章",
-                "# 第一章\n\n正文 ![外链图](https://example.com/x.png) 结束。\n",
-                lang="zh-CN",
-            ),
-        )
-    ]
-    epub = build_epub(
+    safe = build_epub(
         pub,
         entries,
-        content,
+        [("ch01.xhtml", render_document("第一章", "# 第一章\n\n正文。\n", lang="zh-CN"))],
         lang="zh-CN",
         modified="2026-01-01T00:00:00Z",
-        out_path=tmp_path / "remote.epub",
+        out_path=tmp_path / "remote-base.epub",
     )
+    remote_document = render_document(
+        "第一章",
+        "# 第一章\n\n正文 ![外链图](https://example.com/x.png) 结束。\n",
+        lang="zh-CN",
+    )
+    with zipfile.ZipFile(safe) as zf:
+        items = {name: zf.read(name) for name in zf.namelist()}
+    items["OEBPS/ch01.xhtml"] = remote_document.encode("utf-8")
+    epub = tmp_path / "remote.epub"
+    with zipfile.ZipFile(epub, "w") as zf:
+        for name, data in items.items():
+            zf.writestr(name, data)
     result = audit_epub(epub)
     assert not result.ok
     assert any(f.code == "E_IMG_REMOTE" for f in result.findings)
