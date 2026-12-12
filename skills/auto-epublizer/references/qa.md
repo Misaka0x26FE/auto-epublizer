@@ -1,4 +1,4 @@
-<!-- i18n: source=qa.zh.md sha256=53afe3634d70e337d37c3f04f7bb5e9ed00dd649e724f7fa8a674d03cc5b94c7 -->
+<!-- i18n: source=qa.zh.md sha256=8d85a590207bde21d72fbeaa986efb22235deab07b95f512385839915b39cbf2 -->
 > **English** | [中文](qa.zh.md)
 
 # QA (epubcheck + unpack audit)
@@ -52,7 +52,7 @@ Standard EPUB note acceptance is mandatory offline: independently verify current
 | unregistered notes and note text left as ordinary paragraphs (`注 1.` / `[1]` / consecutive numbered paragraphs) | `E_FOOTNOTES_NOT_SEMANTIC` (error, blocks release) |
 | consecutive numbered paragraphs may be an ordered list, not notes | `W_FOOTNOTES_AMBIGUOUS` (warning, non-blocking) |
 | generated cover registered but the product has no cover-image | `E_COVER_RECORDED_MISSING` (error) |
-| a registered note's superscript marker is invisible in the translation | `footnote_range` (G0 hard gate; advisory for toc/index) |
+| a registered note's superscript marker is invisible in the translation, or a registered back-note number is missing from the translated note set | `footnote_range` (G0 hard gate; advisory for toc/index) |
 | printed TOC text and back-filled page numbers disagree | `E_PDF_TOC_MISMATCH` (fails under PDF strict) |
 | a front TOC and a back TOC are both in the spine | `W_TOC_DUPLICATE` (warning) |
 | theme contains a concrete font name/size / color | `E_THEME_FONT` / `E_THEME_COLOR` |
@@ -210,13 +210,17 @@ G0 **length-ratio** warnings are advisory clues and do not block release; **term
 hits** (`g0_terminology_open`) are a release hard gate, and if not cleared →
 `released_reason=terminology_open`.
 `toc_missing` (facts source-TOC reconciliation) and `W_TOC_DEPTH` are warning clues and do
-not block.
+not block. TOC reconciliation uses source headings from `structured/` and align `src`; translated
+publication titles are only a fallback, so title localization does not create false gaps.
 
 Empty targets, unresolved copied-prose signals (`language`) and severe-short review signals
 (`length_review`) block import and G5. Evidence-backed style exemptions remain visible as
 advisories; see `translation.md`. The old ratio advisory is not wholesale promoted.
 
 ## Image labels and duplicate media
+
+An empty `<img alt>` only emits `W_IMG_NO_ALT`; the builder no longer fills it with a filename,
+so it cannot manufacture `E_CAPTION_FILENAME`.
 
 `E_CAPTION_FILENAME` and `E_CAPTION_PLACEHOLDER` are errors for filename/placeholder image
 alt text or a figure's own figcaption. Parsed XHTML supports either attribute quote style.

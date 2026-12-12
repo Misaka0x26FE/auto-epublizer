@@ -52,7 +52,7 @@ auto-epublizer qa [--epub <path>] [--workspace <dir>] [--viewport] [--viewport-w
 | 未登记 notes.json 且注文写成普通段落（`注 1.` / `[1]` / 连续编号段） | `E_FOOTNOTES_NOT_SEMANTIC`（error，阻断放行） |
 | 连续编号段可能是有序列表而非注文 | `W_FOOTNOTES_AMBIGUOUS`（warning，不阻断） |
 | 已登记生成封面但成品无 cover-image | `E_COVER_RECORDED_MISSING`（error） |
-| 已登记注文的上标记号在译文中不可见 | `footnote_range`（G0 硬门；toc/index 降 advisory） |
+| 已登记注文的上标记号在译文中不可见，或 back-notes 登记注号全集在译注中缺失 | `footnote_range`（G0 硬门；toc/index 降 advisory） |
 | 印刷目录文字与回填页码不一致 | `E_PDF_TOC_MISMATCH`（PDF strict 失败） |
 | 前置目录与书末目录同时进 spine | `W_TOC_DUPLICATE`（warning） |
 | 主题含具体字体名/字号 / 颜色 | `E_THEME_FONT` / `E_THEME_COLOR` |
@@ -184,10 +184,14 @@ G0 **长度比**类告警是 advisory 线索，不阻断放行；**术语命中*
 严重短译另报 `length_review`（阻断）或核证后的 `length_review_exempt`（advisory），
 不粗暴升格原 0.30 长度比告警。修改体例 CSV、analysis/style.md 或单元 nav 开关
 都会使旧报告过期；仅看历史 released 字段不足以交付。
-`toc_missing`（facts 源 TOC 对账）与 `W_TOC_DEPTH` 是 warning 线索，不阻断。
+`toc_missing`（facts 源 TOC 对账）与 `W_TOC_DEPTH` 是 warning 线索，不阻断。TOC 对账使用
+`structured/` 源标题与 align `src` 标题；publication 已译标题只作回退，不会因标题本地化
+产生假缺失。
 
 ## 图注与重复图（成品呈现）
 
+- 空 `<img alt>` 只报 `W_IMG_NO_ALT`（warning）；构建器不把空 alt 填成文件名，因此不会
+  再制造 `E_CAPTION_FILENAME`。
 - `E_CAPTION_FILENAME` / `E_CAPTION_PLACEHOLDER`（**error**）：成品的 `<img alt>`
   或 `<figcaption>` 是**文件名**（`p001-img01`、`image_1.png`）或**占位词**
   （`image`、`插图`、`TODO`）→ 不是说明文字，须改写。

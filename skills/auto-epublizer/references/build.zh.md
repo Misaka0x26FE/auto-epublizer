@@ -121,8 +121,10 @@ OPF 的 `aep:render-mode` 记录本次实际构建入口：`source`（纯源文�
   **扫描件封面**（#63）不自动取第 1 页图：`evidence source --json` 的 `cover_candidates`
   只是候选（页号/块号/魔数格式/字节摘要）；agent 核证后写
   `preprocessing/cover.json`（`{"file": "structured/raw/media/…", "evidence": "…"}`，两项必填），
-  build 才按既有 cover-image 路径登记（媒体字节原样）；声明 cover 单元却无可解析图片 →
-  `events.jsonl` 记 `cover_without_image`，`status --json` 的 `cover.missing=true`。
+  build 才按既有 cover-image 路径登记（媒体字节原样）；`cover_status` 同时识别单元 md 的
+  `raw/media/…`（相对 `structured/`）与 raw 页块的 `media/…`（相对 `structured/raw/`），
+  越界路径仍拒绝。声明 cover 单元却无可解析图片 → `events.jsonl` 记 `cover_without_image`，
+  `status --json` 的 `cover.missing=true`。
   生成封面投入成品时，QA 还核对 `cover-generated.json` 的文件 SHA、当前设计摘要与 EPUB 包内封面字节三者一致；源封面或 cover 单元优先时不误判生成件。
 - **注释**：标准 EPUB `noteref` + `footnote`/`endnote` 语义、完整内容、可解析链接与回链、资源身份和有效登记绑定均为强制离线核证项（见 `references/notes.md`）。是否弹窗由阅读器实现和用户设置决定；始终保留可读注释区及往返跳转 fallback。
 - **目录层级**：源文标题层级（`level`）→ nav 嵌套 `<ol>` + NCX 嵌套 navPoint；  **单元内子标题锚点**（2026-09-29 起）：单元内 h2+ 标题自动获得稳定 id
@@ -138,7 +140,9 @@ OPF 的 `aep:render-mode` 记录本次实际构建入口：`source`（纯源文�
   脚注与 raw HTML 仍走专用分支；代码跨度**逐字保留**（含换行与强调符号），不交给
   通用解析改写。
 - **图片**：只缩不放大居中 + 断页（`page-break-inside: avoid`）；独立图段（alt 非空）→
-  `figure+figcaption` 图注。`raw/inserts/<id>.json` 的 `content_desc` 会优先写入 EPUB `alt`（原 alt 为空、文件名或 insert id 时），不再出现“描述已填、成品仍显示资源 id”的假完整。
+  `figure+figcaption` 图注。空 alt 保持空，不再用文件名兜底（装饰图合法，QA 只报
+  `W_IMG_NO_ALT` advisory）。`raw/inserts/<id>.json` 的 `content_desc` 会优先写入 EPUB `alt`
+  （原 alt 为空、文件名或 insert id 时），不再出现“描述已填、成品仍显示资源 id”的假完整。
 - **媒体交付格式**：PDF 抽图仅让不透明、无掩码的 DeviceRGB/DeviceGray 保留原字节；CMYK、Indexed、ICC/专色、SMask、绘制期 alpha/混合一律按页面矩形渲染为 sRGB。成品 QA 再与来源无关地阻断 CMYK、异常 ICC、>8 bit 与 PNG/JPEG 解码失败。
 - **语义标签**：引用 `>` → `blockquote`；诗行块 `|` → `p.verse`；`- ` → `ul`；
   有序列表仅当**编号从 1 起连续递增且用 `. `/`、` 分隔**时才渲染为 `<ol>`（此时自动编号恰与原编号一致）；

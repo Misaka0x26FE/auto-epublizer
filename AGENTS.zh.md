@@ -123,6 +123,7 @@ auto-epublizer g0                # 翻译/导入后立即静态校验（术语�
 auto-epublizer align-propose --workspace .            # 只读重对齐提案：块→连续 seq 映射、歧义与未覆盖
 auto-epublizer align-apply plan.json [--apply]        # 默认预检；--apply 事务写 md/align，失败整组回滚
 auto-epublizer hygiene --workspace .                  # 只读排版卫生扫描（空白/标点/混排等），writes=false
+auto-epublizer hygiene --review --workspace .          # 附逐条处置骨架（按 unit/block/code 去重）与汇总
 
 
 # 6. 审校（agent 任务）：agent 按 G1–G3 语义自行审校，写 reviews/review-<ts>/
@@ -366,7 +367,9 @@ skills 的能力-路由决策表选择 ingest 路由（pandoc / 按页切片 / �
    句末数字两种表示）、标题守恒（硬，structured 与 translation 的 h1–h6 逐层计数
    对账；issue #12）、源保真（align src ↔ structured 双向块级绑定；反向失配
    =src 被改写/杜撰，import 阻断；前向缺块=advisory）、注号差集
-   （`footnote_suspect`，advisory：源侧有而译文侧没有的注号 + 行级样本，issue #34）。
+   （`footnote_suspect`，advisory：源侧有而译文侧没有的注号 + 行级样本，issue #34）；
+   已登记上标注码丢失或 back-notes 登记注号全集在译注中缺失（`footnote_range`，硬门，
+   toc/index 降 advisory；无登记时保持 advisory）。
 2. **逐批审校 Agent（cheap）**：missing/added/mistranslation/terminology/pronoun；宁缺毋滥；JSON 协议末尾必须 `reviewed_segments` + `complete:true`，违例整批重试。
 3. **证据取证 Agent Loop（strong）**：候选先取证再裁决，禁止假设未取得的上下文；术语库与影子修订都是待核验材料。
 4. **冲突仲裁 + 影子修订 + 盲复审**：跨块矛盾终局仲裁；Fixer 只在影子 overlay 改；下一轮盲审不传旧说明；连续 clean 确认或 max_rounds 收敛；振荡检测（摘要 SHA-256 循环）。
