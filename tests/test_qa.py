@@ -572,8 +572,9 @@ def test_audit_media_warnings(tmp_path: Path) -> None:
     result = audit_epub(out)
     codes = {f.code for f in result.findings}
     assert "W_IMG_LARGE" in codes  # 5001px 宽
-    # 空 alt 已被 build 兜底为文件名（test_build 回归），正常管道不再产生 W_IMG_NO_ALT
-    assert "W_IMG_NO_ALT" not in codes
+    # #102：构建器不再用文件名补 alt；空 alt 只产生 advisory，不能变成文件名图注 error。
+    assert "W_IMG_NO_ALT" in codes
+    assert "E_CAPTION_FILENAME" not in codes
     assert "W_IMG_FORMAT" in codes  # webp
     assert result.ok
 
