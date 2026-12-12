@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from auto_translator.glossary import Glossary, GlossaryEntry
 from auto_translator.review import (
     annotate_correction_notes,
@@ -739,6 +741,102 @@ def test_unregistered_superscript_stays_advisory() -> None:
         if f.check == "footnote_range"
     ]
     assert flags == []
+
+
+def test_backnote_numbers_include_numbered_paragraphs_and_pandoc_definitions() -> None:
+    """#34：back-notes 的注号常在行首，不能只套正文句末/上标正则。"""
+    from auto_translator.review.g0 import backnote_numbers
+
+    assert backnote_numbers(
+        "# Notes\n\n14 First note mentions 99.\n\n15. Second note.\n\n"
+        "16\\. Third note.\n\n[^17]: Fourth note.\n"
+    ) == {14, 15, 16, 17}
+
+
+def test_registered_backnotes_full_set_blocks_missing_or_swapped_number() -> None:
+    """#34：总数守恒但注号被换掉，也必须由 back-notes 全集差集阻断。"""
+    rows = [
+        {"seq": 1, "src": "14 First note.", "tgt": "14 第一条注。", "note": None},
+        {"seq": 2, "src": "15 Second note.", "tgt": "16 第二条注。", "note": None},
+    ]
+    flags = g0_unit_flags(
+        rows,
+        Glossary(),
+        structured_md="# Notes\n\n14 First note.\n\n15 Second note.\n",
+        translation_md="# 注释\n\n14 第一条注。\n\n16 第二条注。\n",
+        registered_note_numbers={14, 15},
+        unit_kind="notes",
+    )
+    lost = [f for f in flags if f.check == "footnote_range"]
+    assert len(lost) == 1
+    assert lost[0].blocking is True
+    assert lost[0].data["numbers"] == [15]
+
+
+def test_unregistered_backnotes_numbers_stay_advisory() -> None:
+    rows = [{"seq": 1, "src": "14 First note.", "tgt": "正文", "note": None}]
+    flags = g0_unit_flags(
+        rows,
+        Glossary(),
+        structured_md="# Notes\n\n14 First note.\n",
+        translation_md="# 注释\n\n正文\n",
+        unit_kind="notes",
+    )
+    assert not [f for f in flags if f.check == "footnote_range"]
+
+
+def test_collect_g0_uses_all_registered_numbers_for_notes_unit(tmp_path: Path) -> None:
+    """#34：notes 单元必须拿全书登记注号，而非本单元空白的 references。"""
+    import json
+
+    from auto_epublizer import orchestrator as orch
+    from auto_translator.translation.align import write_align
+
+    src = tmp_path / "book.md"
+    src.write_text(
+        "# Chapter\n\nBody text.\n\n# Notes\n\n14 First note.\n\n15 Second note.\n",
+        encoding="utf-8",
+    )
+    store = orch.init(str(src), workspace_dir=str(tmp_path / "ws"))
+    pub = store.load_publication()
+    notes_unit = pub.units[1]
+    notes_unit.kind = "notes"
+    notes_unit.title = "Notes"
+    store.replace_units(pub.units)
+    (store.structured_dir / "notes.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "1",
+                "inventory": "present",
+                "notes": [
+                    {"note_id": "n-000014", "source_label": "14"},
+                    {"note_id": "n-000015", "source_label": "15"},
+                ],
+                "references": [
+                    {"ref_id": "ref-000014", "note_id": "n-000014", "unit": "ch01"},
+                    {"ref_id": "ref-000015", "note_id": "n-000015", "unit": "ch01"},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    rel = notes_unit.meta["rel_path"]
+    target = store.translation_dir / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("# 注释\n\n14 第一条注。\n\n16 第二条注。\n", encoding="utf-8")
+    write_align(
+        store.unit_align_path(notes_unit.id),
+        [
+            {"seq": 1, "src": "# Notes", "tgt": "# 注释", "note": None},
+            {"seq": 2, "src": "14 First note.", "tgt": "14 第一条注。", "note": None},
+            {"seq": 3, "src": "15 Second note.", "tgt": "16 第二条注。", "note": None},
+        ],
+    )
+
+    flags = orch._collect_g0_flags(store)
+    lost = [f for f in flags if f["unit"] == notes_unit.id and f["check"] == "footnote_range"]
+    assert len(lost) == 1
+    assert lost[0]["data"]["numbers"] == [15]
 
 
 def test_bibliography_identical_entry_is_advisory_but_body_stays_hard() -> None:

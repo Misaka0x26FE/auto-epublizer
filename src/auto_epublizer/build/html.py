@@ -297,22 +297,15 @@ def _render_img(alt: str, src: str) -> str:
     src = src.strip()
     if _DANGEROUS_URL.match(src):
         return ""
-    # 空 alt 兜底为文件名（纯计算，不 IO）：MediaWiki 系源站图片常无 alt，
-    # 空 alt 会被审计 W_IMG_NO_ALT 标记；agent 可在译文里显式写 alt 覆盖。
-    alt = alt.strip() or _fallback_alt(src)
+    # 空 alt 保持空（装饰图合法）。不能用文件名兜底：构建器造出的文件名图注会被
+    # 自家 QA 判成 E_CAPTION_FILENAME；需要说明时由 agent/inserts content_desc 显式提供。
+    alt = alt.strip()
     # 调用方契约：_render_img 收到的 alt/src 已经过 escape()（与 _inline 的文本同源），
     # 此处不再转义，避免 &quot; 等实体被二次转义（&amp;quot;）。
     return (
         f'<img src="{src}" alt="{alt}" '
         'style="max-width:100%;height:auto;display:block;margin:1em auto;"/>'
     )
-
-
-def _fallback_alt(src: str) -> str:
-    """从图片路径取可读文件名作兜底 alt：取 basename 并去扩展名。"""
-    from pathlib import PurePath
-
-    return PurePath(src.split("?", 1)[0]).name.rsplit(".", 1)[0] or src
 
 
 def _split_heading_id(text: str) -> tuple[str, str | None]:

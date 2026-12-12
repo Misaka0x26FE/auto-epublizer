@@ -1,4 +1,4 @@
-<!-- i18n: source=build.zh.md sha256=0ff661f0040918dcbdb055550ee0827f1d90643b282840c71d2c905fa129f6bf -->
+<!-- i18n: source=build.zh.md sha256=1f18baa2ed32458a86655934bfeb5d1b7ae76fa22c9e7851c8a5bc8585b2fe3e -->
 > **English** | [中文](build.zh.md)
 
 # Build (EPUB packaging)
@@ -151,8 +151,10 @@ source TOC lines:
   A **scanned cover** (#63) is never taken from page 1 automatically: `evidence source --json` lists
   `cover_candidates` (page/block/magic format/byte digest) as candidates only; after the agent verifies
   one and writes `preprocessing/cover.json` (`{"file": "structured/raw/media/…", "evidence": "…"}`, both
-  required), build registers it through the existing cover-image path (media bytes unchanged). A declared
-  cover unit without a resolvable image logs `cover_without_image` in `events.jsonl` and sets
+  required), build registers it through the existing cover-image path (media bytes unchanged).
+  `cover_status` accepts both unit-Markdown `raw/media/…` (relative to `structured/`) and raw-page
+  `media/…` (relative to `structured/raw/`); escaping paths remain rejected. A declared cover unit
+  without a resolvable image logs `cover_without_image` in `events.jsonl` and sets
   `cover.missing=true` in `status --json`. When a generated cover is used, QA also verifies
   that the `cover-generated.json` file SHA, current design digest and packaged cover bytes
   agree; a confirmed source cover or cover unit takes precedence.
@@ -174,7 +176,10 @@ source TOC lines:
   dedicated branches. Code spans stay **verbatim** (including line breaks and emphasis markers)
   and are never rewritten by the general parser.
 - **Images**: only shrink, never enlarge, centered + page-break (`page-break-inside: avoid`); standalone image paragraphs (non-empty alt) →
-  `figure+figcaption` captions. `content_desc` from `raw/inserts/<id>.json` is promoted into EPUB `alt` when the original alt is empty, a filename or an insert id, preventing “description filled but product still shows a resource id”.
+  `figure+figcaption` captions. Empty alt stays empty (valid for decorative images; QA only emits
+  the `W_IMG_NO_ALT` advisory) and is never replaced with a filename. `content_desc` from
+  `raw/inserts/<id>.json` is promoted into EPUB `alt` when the original alt is empty, a filename
+  or an insert id, preventing “description filled but product still shows a resource id”.
 - **Delivery media format**: PDF extraction keeps original bytes only for opaque, mask-free DeviceRGB/DeviceGray. CMYK, Indexed, ICC/spot colors, SMask and drawing-time alpha/blend are rendered from the page rectangle to sRGB. Source-independent product QA then blocks CMYK, malformed ICC, >8 bit and PNG/JPEG decode failures.
 - **Semantic tags**: quote `>` → `blockquote`; verse block `|` → `p.verse`; `- ` → `ul`;
   ordered lists render as `<ol>` **only when the markers run consecutively from 1 with `. `/`、`**

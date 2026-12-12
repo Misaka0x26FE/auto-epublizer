@@ -61,6 +61,7 @@ structured/translation/align + 注释文件 + 最新审校 result.json + 成品�
 | `fidelity` | 前向缺块（合法剔除可能）**advisory**；反向 src 不在源文（改写/杜撰）硬 | 前向 `False` / 反向 `True` |
 | `length` | 长度比（含短源保护 `qc.length_ratio.min_src_chars`） | advisory（`False`） |
 | `footnote_suspect` | 源侧有而译文侧没有的注号集合差集 | advisory（`False`） |
+| `footnote_range` | 已登记上标注码在译文不可见，或 back-notes 登记注号全集在译注中缺失 | 硬（toc/index advisory） |
 
 守恒类是**单元级总量**比对：拆句/并句把标记挪到相邻行不误报，丢失必报。
 
@@ -113,7 +114,7 @@ structured/translation/align + 注释文件 + 最新审校 result.json + 成品�
 | W_NO_COVER | W | 无封面（权属不明可接受，见 publishing.md §2） |
 | W_STRUCT_MISSING | W | structured 源文文件缺失 → 重 ingest |
 | W_TOC_DEPTH | W | nav 深度序列与源不一致（按 `output.nav_depth` 投影后对账） |
-| W_TOC_MISSING / W_NAMING | W | facts 源书签经规范化标题匹配后仍无法映射到 `unit` / `unit#anchor` 的条目（真实覆盖缺口） / 成品命名与 slug 不符 |
+| W_TOC_MISSING / W_NAMING | W | facts 源书签按 structured/align src 源标题匹配后仍无映射；仅旧工作区标题丢失且顶层书签/单元按序等量时允许顺序兜底 / 成品命名与 slug 不符 |
 | W_DELIVERY_AUDIT_MISSING | W | 全单元 built 但无交付记录 → 按 references/delivery.md 执行交付审计 |
 | W_REPAIR_UNRESOLVED | W | 语义整备有未决修复（repairs.jsonl unresolved）→ 能修则修，存疑的记录在交付记录 |
 | W_REPAIR_STALE_UNIT | W | repairs.jsonl 有行引用的单元已被结构重建删除 → 历史行可忽略；`unresolved` 行请重挂现存单元（issue #23） |

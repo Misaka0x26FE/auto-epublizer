@@ -57,11 +57,11 @@ def test_render_document() -> None:
     assert "<title>T</title>" in html
 
 
-def test_render_document_empty_alt_falls_back_to_filename() -> None:
-    """空 alt 的图片兜底为文件名，避免审计 W_IMG_NO_ALT（豆包 sample-volume-b 实测）。"""
-    # markdown 空 alt
+def test_render_document_empty_alt_stays_empty() -> None:
+    """#102：空 alt 保持空；装饰图合法，不能制造文件名图注再被自家审计判错。"""
     html = render_document("T", "![](media/x.png)", lang="zh-CN")
-    assert 'alt="x"' in html
+    assert 'alt=""' in html
+    assert 'alt="x"' not in html
     # 显式 alt 不被覆盖
     html2 = render_document("T", "![插图](media/x.png)", lang="zh-CN")
     assert 'alt="插图"' in html2

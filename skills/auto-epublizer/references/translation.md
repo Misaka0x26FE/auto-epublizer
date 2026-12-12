@@ -1,4 +1,4 @@
-<!-- i18n: source=translation.zh.md sha256=11214379c0439a3d67f063b2fb70ad93c26e562e664d0809bee1d024b31ebceb -->
+<!-- i18n: source=translation.zh.md sha256=29d9c74cf41cc57bfc143724311f9f93f994e3c7b02072fc038f88619aa90878 -->
 > **English** | [中文](translation.zh.md)
 
 # Translation (chunk translation + sentence alignment + terminology loop)
@@ -134,12 +134,15 @@ suspected tail loss. `translation/notes.json` is scanned too (with `note_id`).
   are allowed.
 - Candidates need human verification; confirmed defects go through `repair apply`/rebuild,
   never bulk edits from scanner output.
-- **Per-candidate disposition** (issue #93): write `preprocessing/hygiene-review.jsonl`
-  with `{schema_version:1, unit, block, code, text_sha256, disposition, reason}`;
-  `disposition` is `accepted|fixed|false_positive` and `reason` is mandatory. Copy
-  `text_sha256` from `hygiene --review`; editing the text makes the verdict `stale` and
-  reopens the candidate. `hygiene --review` reports open/closed/stale read-only and never
-  enters the release gate.
+- **Per-candidate disposition** (issues #93/#105): `hygiene --review` emits fillable
+  `review.entries` with `{schema_version:1, unit, block, code, text_sha256, context,
+  occurrences, disposition:null, reason:""}`. The disposition key is `(unit, block, code)`:
+  multiple candidates of the same code in one block merge into one row, `occurrences` records
+  their count, and total/open/closed/stale also count unique keys. Fill `disposition`
+  (`accepted|fixed|false_positive`) and the mandatory `reason`, then write
+  `preprocessing/hygiene-review.jsonl`. Copy `text_sha256` directly from the skeleton; editing
+  the text makes the verdict `stale` and reopens the candidate. The command is read-only and
+  never enters the release gate.
 
 ## Handling special segments (PDF content-extraction artifacts)
 

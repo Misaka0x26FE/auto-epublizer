@@ -295,6 +295,26 @@ def footnote_numbers(text: str, *, toc_like: bool = False) -> set[int]:
     return out
 
 
+_BACKNOTE_LINE_RE = re.compile(
+    r"(?m)^[ \t]*(?:\[\^(\d{1,3})\]:|(\d{1,3})(?=[ \t.、)．]|\\\.)|[〔[](\d{1,3})[〕\]])"
+)
+
+
+def backnote_numbers(text: str) -> set[int]:
+    """提取 back-notes 单元的注号集合（行首编号段、pandoc 定义、行首括号号）。
+
+    集中排版的注文常以 ``14 Author…`` / ``14. Author…`` 开头，正文句末正则看不见；
+    只认注文行首，避免把注文正文提到的年份/数字当成注号。本函数仅在
+    ``unit_kind=notes`` 的全集交叉校验中使用，不放开普通正文计数门。
+    """
+    out: set[int] = set()
+    for match in _BACKNOTE_LINE_RE.finditer(text or ""):
+        token = match.group(1) or match.group(2) or match.group(3)
+        if token and not token.startswith("0"):
+            out.add(int(token))
+    return out
+
+
 def count_footnote_defs(text: str) -> int:
     """统计 pandoc 脚注**定义**行数（``[^label]: 文本``）——与正文引用分开统计。"""
     return len(_FN_PANDOC_DEF_RE.findall(text or ""))
@@ -687,7 +707,8 @@ def g0_unit_flags(
     （``(X)14``、``organigram:46``、``，23``、``〔240〕``）由 **advisory**
     ``footnote_suspect`` 以**集合差集**报出（源侧有而译文侧没有的注号 + 行级样本），
     供 agent 逐条核证——计数式放宽会在真实书造成形态不对称误报（实测 133 条负余量），
-    故不进硬门；待 N 阶段身份契约（``ref_id`` 守恒）落地后由身份判据阻断真缺失。
+    故不进计数硬门。已登记注号另由 ``footnote_range`` 阻断：普通单元查上标盲区，
+    ``unit_kind=notes`` 查 back-notes 登记注号全集；无登记时保持 advisory。
 
     ``structured_md`` 非空时追加**源保真（fidelity）双向检查**（见 fidelity.py）：
     前向缺块=advisory、反向 src 失配=硬缺陷（import 阻断）。
@@ -1019,22 +1040,32 @@ def g0_unit_flags(
             )
         )
     # issue #34 受限硬门：已登记注文的注号若在源侧只以上标形态出现，句末正则不可见；
-    # 只有「登记注号 ∩ 上标盲区」且译文任何形态都没有时才阻断（无登记时保持 advisory）。
+    # back-notes 单元则做「登记注号 ∩ 源注文行首编号」对译注编号的全集差集。
+    # 只有译文数字形态和语义标记都找不到时才阻断（无登记时保持 advisory）。
     if registered_note_numbers and structured_md is not None and translation_md is not None:
-        blind = fn_numbers_src - _sentence_end_numbers(structured_md, toc_like=toc_like)
+        if unit_kind == "notes":
+            expected = backnote_numbers(structured_md) & set(registered_note_numbers)
+            target_numbers = backnote_numbers(translation_md)
+            reason = "back-notes 注号全集交叉校验"
+        else:
+            expected = (
+                fn_numbers_src - _sentence_end_numbers(structured_md, toc_like=toc_like)
+            ) & set(registered_note_numbers)
+            target_numbers = fn_numbers_tgt
+            reason = "源侧上标记号在译文中不可见"
         # 语义 noteref（`[^ref-…]`）已经是合法注文载体：只有“数字形态和标记形态
         # 都找不到”才算丢失，避免把已正确语义化的注文误报为缺失。
         markers = set(re.findall(r"\[\^([^\]]+)\]", translation_md or ""))
         lost = sorted(
             n
-            for n in (blind & set(registered_note_numbers)) - fn_numbers_tgt
+            for n in expected - target_numbers
             if not ((registered_note_refs or {}).get(n) in markers or str(n) in markers)
         )
         if lost:
             flags.append(
                 G0Flag(
                     "footnote_range",
-                    "已登记注文缺失（源侧上标记号在译文中不可见）："
+                    f"已登记注文缺失（{reason}）："
                     + "/".join(str(n) for n in lost[:12])
                     + ("（目录/索引单元，降为 advisory）" if unit_kind in {"toc", "index"} else ""),
                     {"numbers": lost, "registered": len(registered_note_numbers)},

@@ -211,3 +211,38 @@ def test_evidence_source_exposes_cover_candidates(tmp_path: Path) -> None:
     )
     assert result.exit_code == 0, result.output
     assert json.loads(result.stdout)["cover_candidates"][0]["format"] == "png"
+
+
+@pytest.mark.parametrize("layer", ["structured", "translation"])
+@pytest.mark.parametrize("reference", ["raw/media/cover.png", "media/cover.png"])
+def test_cover_status_resolves_unit_media_paths(tmp_path: Path, layer: str, reference: str) -> None:
+    """#103：单元 md 相对 structured/，raw 页块则相对 structured/raw/。"""
+    store, raw = _ws(tmp_path)
+    media = raw / "media"
+    media.mkdir(parents=True, exist_ok=True)
+    (media / "cover.png").write_bytes(PNG)
+    pub = store.load_publication()
+    pub.units[0].kind = "cover"
+    pub.units[0].meta["rel_path"] = "cover.md"
+    store.replace_units(pub.units)
+    root = store.structured_dir if layer == "structured" else store.translation_dir
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "cover.md").write_text(f"# Cover\n\n![封面]({reference})\n", encoding="utf-8")
+
+    status = cover_status(store)
+    assert status["has_image"] is True
+    assert status["missing"] is False
+
+
+def test_cover_status_rejects_media_path_escape(tmp_path: Path) -> None:
+    store, _raw = _ws(tmp_path)
+    (store.dir / "outside.png").write_bytes(PNG)
+    pub = store.load_publication()
+    pub.units[0].kind = "cover"
+    pub.units[0].meta["rel_path"] = "cover.md"
+    store.replace_units(pub.units)
+    (store.structured_dir / "cover.md").write_text(
+        "# Cover\n\n![越界](raw/../../outside.png)\n", encoding="utf-8"
+    )
+
+    assert cover_status(store)["has_image"] is False

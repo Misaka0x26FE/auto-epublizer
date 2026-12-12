@@ -1,4 +1,4 @@
-<!-- i18n: source=postprocessing-spec.zh.md sha256=e5a961be5c5d21223f0ec31ba6a38f884e6eaa7682d052cb897cfca5426f09e7 -->
+<!-- i18n: source=postprocessing-spec.zh.md sha256=2064a05ad6a93702c176f0ee1f15f6e997e1d1457ce83e6e1a735d18833353fe -->
 > **English** | [中文](postprocessing-spec.zh.md)
 
 # Post-Processing Spec: Acceptance and Implementation of Content Integrity / Media / EPUB Structure
@@ -151,7 +151,7 @@ into report.json):
 4. ✅ **Per-paragraph coverage**: `provenance_coverage` into report.json (null when there is no translation artifact)
 5. ✅ **Source erratum trace**: `detect_corrections` + `annotate_correction_notes`;
    the import path writes align `note` prefix `corr:wrong→right` (the translate command was removed along with the internal LLM)
-6. ✅ **TOC reconciliation**: facts source TOC vs unit titles **+ in-unit anchors** (normalized title mapping in the source language, `#16 S-B`) → `W_TOC_MISSING` lists only truly unmapped bookmarks (real coverage gap, not a bookmark-count-vs-unit-count difference)
+6. ✅ **TOC reconciliation**: facts source TOC vs source unit titles **+ in-unit anchors** (prefer `structured/` headings and align `src` headings, normalized title mapping, `#16 S-B`/#104) → `W_TOC_MISSING` lists only truly unmapped bookmarks; translated publication titles are only a fallback. For legacy workspaces whose structured titles are also localized, ordered coverage is accepted only when unmatched top-level bookmarks and units have equal counts and order, and each structured title equals its publication title; an existing but non-matching source title never triggers this fallback
 7. ✅ **Footnote semanticization**: `noteref`/`footnote` + global numbering + bidirectional jumping (`FootnoteState`)
 8. ✅ **Style slimming**: `_STYLE_CSS` removes font/color/font size/line spacing/indent/alignment (regression-test locked)
 
@@ -162,7 +162,7 @@ into report.json):
   (`E_THEME_FONT`/`E_THEME_COLOR`)
 - ✅ Cover `cover-image` (`<meta name="cover">` + spine `linear="no"`) + `W_NO_COVER` reconciliation
 - ✅ Media audit: over-wide/over-tall/large image (`W_IMG_RATIO`/`W_IMG_LARGE`), alt empty value (`W_IMG_NO_ALT`),
-  format compatibility (`.webp`/`.avif` → `W_IMG_FORMAT`)
+  format compatibility (`.webp`/`.avif` → `W_IMG_FORMAT`); empty alt stays empty instead of falling back to a filename
 - ✅ Figure caption `<figcaption>`: standalone figure paragraph (alt non-empty) → `figure+figcaption`
 - Size strategy "shrink only, never enlarge": already locked as a functional rule during P0 style slimming (regression test)
 

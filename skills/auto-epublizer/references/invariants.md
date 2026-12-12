@@ -1,4 +1,4 @@
-<!-- i18n: source=invariants.zh.md sha256=64f49db4a5c7cec80d897a887b04aa29885955c0081e61bb575c6bc146be0201 -->
+<!-- i18n: source=invariants.zh.md sha256=e88b09537b0c941735a64d6a40b497f9e4066d17e34c85485692a7e4fc4729fe -->
 > **English** | [中文](invariants.zh.md)
 
 # Invariants quick-reference card (invariants)
@@ -67,6 +67,7 @@ check name or message text (B2 truth-table correction).
 | `fidelity` | forward missing block (may be a legitimate removal) **advisory**; reverse src not in source (rewritten/fabricated) hard | forward `False` / reverse `True` |
 | `length` | length ratio (with short-source protection `qc.length_ratio.min_src_chars`) | advisory (`False`) |
 | `footnote_suspect` | note-number set difference present on the source side but absent from the translation | advisory (`False`) |
+| `footnote_range` | registered superscript marker missing in translation, or registered back-note number missing from the translated note set | hard (advisory for toc/index) |
 
 Conservation classes compare **unit-level totals**: splitting/joining sentences so that a
 marker moves to an adjacent line does not false-report; loss always reports.
@@ -120,7 +121,7 @@ marker moves to an adjacent line does not false-report; loss always reports.
 | W_NO_COVER | W | no cover (acceptable when ownership is unclear, see publishing.md §2) |
 | W_STRUCT_MISSING | W | structured source file missing → re-ingest |
 | W_TOC_DEPTH | W | nav depth sequence inconsistent with source (reconciled after projection by `output.nav_depth`) |
-| W_TOC_MISSING / W_NAMING | W | facts source TOC entries not mapped to any `unit` / `unit#anchor` after normalized title matching (real coverage gap) / product naming does not match slug |
+| W_TOC_MISSING / W_NAMING | W | facts source TOC entries still unmapped after structured/align-src heading matching; ordered fallback is limited to legacy title loss with equal-count top-level bookmarks/units / product naming does not match slug |
 | W_DELIVERY_AUDIT_MISSING | W | all units built but no delivery record → run the delivery audit per references/delivery.md |
 | W_REPAIR_UNRESOLVED | W | semantic repair has unresolved fixes (repairs.jsonl unresolved) → fix what can be fixed, record doubtful ones in the delivery record |
 | W_REPAIR_STALE_UNIT | W | repairs.jsonl rows reference a unit removed by a structure rebuild → historical rows can be ignored; re-attach `unresolved` rows to a surviving unit (issue #23) |

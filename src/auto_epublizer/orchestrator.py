@@ -17,12 +17,13 @@ from pathlib import Path
 from typing import Any
 
 from auto_common.config import Config
+from auto_common.markdown import markdown_chunks
 from auto_common.workspace import RunStore, init_workspace, read_json
 from auto_translator.translation.align import read_align
 
 from . import __version__
 from .build import build_epub, collect_media, subheading_anchors
-from .build.html import render_document, slug_file
+from .build.html import plain_label, render_document, slug_file
 from .ingest import load_document
 from .preprocess.artifacts import read_catalog, read_repairs
 from .qa import (
@@ -1383,7 +1384,7 @@ def import_translations(
                         required_note_ids=need,
                     ):
                         errors.append(f"译注：{e}")
-        _registered_notes = _registered_note_numbers(store, unit.id)
+        _registered_notes = _registered_notes_for_unit(store, unit)
         for f in g0_unit_flags(
             rows,
             glossary,
@@ -2039,7 +2040,7 @@ def g0_check(
         translation_md = (
             tgt_path.read_text(encoding="utf-8") if tgt_path and tgt_path.is_file() else None
         )
-        _registered_notes = _registered_note_numbers(store, unit.id)
+        _registered_notes = _registered_notes_for_unit(store, unit)
         for f in g0_unit_flags(
             rows,
             Glossary(load_glossary_csv(store.analysis_dir / "glossary.csv")),
@@ -2061,16 +2062,21 @@ def g0_check(
     return {"checked_units": checked, "flags": flags}
 
 
-def _registered_note_numbers(store: RunStore, unit_id: str) -> dict[int, str]:
-    """该单元已登记注文的 ``源注号 → ref_id``；未登记返回空，坏文件显式报错。"""
+def _read_source_notes(store: RunStore) -> dict[str, Any] | None:
+    """读取源注文登记；未登记返回 None，坏文件显式报错（不可静默关闭硬门）。"""
     from . import notes as notes_mod
 
     path = notes_mod.source_notes_path(store)
     if not path.is_file():
+        return None
+    return notes_mod.read_notes_json(path)
+
+
+def _registered_note_numbers(store: RunStore, unit_id: str) -> dict[int, str]:
+    """该单元已登记注文的 ``源注号 → ref_id``；未登记返回空，坏文件显式报错。"""
+    data = _read_source_notes(store)
+    if data is None:
         return {}
-    # 损坏的 notes.json 不能静默降级成“没有登记注文”——否则 footnote_range 硬门
-    # 会凭空消失。让 NotesError(ValueError) 交给 CLI/qa 报中文错误。
-    data = notes_mod.read_notes_json(path)
     by_id = {
         str(note.get("note_id")): note
         for note in (data.get("notes") or [])
@@ -2084,6 +2090,37 @@ def _registered_note_numbers(store: RunStore, unit_id: str) -> dict[int, str]:
         if label.isdigit():
             numbers[int(label)] = str(ref.get("ref_id") or "")
     return numbers
+
+
+def _registered_backnote_numbers(store: RunStore) -> dict[int, str]:
+    """全书已登记数字注号；back-notes 单元没有自身 references，须用全集对账。"""
+    data = _read_source_notes(store)
+    if data is None:
+        return {}
+    by_id = {
+        str(note.get("note_id")): note
+        for note in (data.get("notes") or [])
+        if isinstance(note, dict) and note.get("note_id")
+    }
+    numbers: dict[int, str] = {}
+    for note in by_id.values():
+        label = str(note.get("source_label") or "").strip()
+        if label.isdigit():
+            numbers.setdefault(int(label), "")
+    for ref in data.get("references") or []:
+        if not isinstance(ref, dict):
+            continue
+        label = str((by_id.get(str(ref.get("note_id"))) or {}).get("source_label") or "").strip()
+        if label.isdigit():
+            numbers.setdefault(int(label), str(ref.get("ref_id") or ""))
+    return numbers
+
+
+def _registered_notes_for_unit(store: RunStore, unit: Any) -> dict[int, str]:
+    """普通单元按自身引用；notes 单元按全书登记注号全集（#34）。"""
+    if str(unit.kind or "") == "notes":
+        return _registered_backnote_numbers(store)
+    return _registered_note_numbers(store, unit.id)
 
 
 def _collect_g0_flags(store: RunStore, config: Config | None = None) -> list[dict[str, Any]]:
@@ -2117,7 +2154,7 @@ def _collect_g0_flags(store: RunStore, config: Config | None = None) -> list[dic
         translation_md = (
             tgt_path.read_text(encoding="utf-8") if tgt_path and tgt_path.is_file() else None
         )
-        _registered_notes = _registered_note_numbers(store, unit.id)
+        _registered_notes = _registered_notes_for_unit(store, unit)
         for f in g0_unit_flags(
             rows,
             glossary,
@@ -2166,12 +2203,27 @@ def _title_match(a: str, b: str) -> bool:
     return len(short) >= 4 and short in long
 
 
+def _heading_labels(md: Any) -> list[str]:
+    """提取 Markdown 标题的源语言规范化标签；围栏代码中的假标题不计。"""
+    labels: list[str] = []
+    for kind, chunk in markdown_chunks(str(md or "")):
+        if kind != "text":
+            continue
+        for line in chunk.splitlines():
+            match = re.match(r"^\s{0,3}#{1,6}[ \t]+(.*)$", line)
+            if match:
+                labels.append(_norm_title(plain_label(match.group(1))))
+    return [label for label in labels if label]
+
+
 def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> list[str]:
-    """facts 源 TOC vs 单元标题 + 单元内锚点对账（postprocessing-spec §2.3 W_TOC_MISSING）。
+    """facts 源 TOC vs 源单元标题 + 单元内锚点对账（postprocessing-spec §2.3 W_TOC_MISSING）。
 
     升级（#16 S-B）：在**源文语言空间**把源书签映射到 ``unit`` 或 ``unit#anchor``（按标题
     规范化后全等/子串），只有真正映射不上的才计入缺失——使告警反映**真实覆盖缺口**，而非
-    「书签数 vs 单元数」的量差。标题空间的锚点标签来自 structured/ 的 level≥2 子标题。
+    「书签数 vs 单元数」的量差。#104：单元/锚点标签优先读 structured/ 源标题与 align 的
+    ``src`` 标题；publication 的已译标题只作最后回退。旧工作区结构标题也已本地化时，
+    仅未匹配顶层书签与单元按序等量、且结构标题等于 publication 标题才做顺序兜底。
     页码兜底未实现：EPUB 源无页码、PDF 单元级页码范围未提供，退化为标题匹配（见
     docs/plans/2026-10-04-backlog-three-items.md §1.4 S-B 设计约束 2）。
     """
@@ -2183,9 +2235,12 @@ def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> l
     except (OSError, ValueError):
         return []
     toc = (facts.get("source") or {}).get("toc") or []
-    labels: list[str] = []
+    labels_by_unit: dict[str, set[str]] = {}
+    structured_titles: dict[str, str] = {}
     for e in entries:
-        labels.append(_norm_title(e.get("title")))
+        uid = str(e.get("id") or "")
+        # publication 标题可能已本地化；保留作回退，但源标题优先。
+        labels = {_norm_title(e.get("title"))}
         rel = e.get("rel_path") or ""
         md_path = store.structured_dir / rel if rel else None
         if md_path is not None and md_path.is_file():
@@ -2193,18 +2248,72 @@ def _toc_missing_from_facts(store: RunStore, entries: list[dict[str, Any]]) -> l
                 md = md_path.read_text(encoding="utf-8")
             except OSError:
                 md = ""
-            labels.extend(_norm_title(a.get("title")) for a in subheading_anchors(md, e["id"]))
-    labels = [x for x in labels if x]
-    missing: list[str] = []
-    for item in toc:
+            headings = _heading_labels(md)
+            labels.update(headings)
+            if headings:
+                structured_titles[uid] = headings[0]
+        align_path = store.unit_align_path(uid)
+        if align_path.is_file():
+            try:
+                rows = read_align(align_path)
+            except (OSError, ValueError, json.JSONDecodeError):
+                rows = []
+            for row in rows:
+                if isinstance(row, dict):
+                    labels.update(_heading_labels(row.get("src")))
+        labels_by_unit[uid] = {label for label in labels if label}
+
+    missing_indices: list[int] = []
+    matched_units: set[str] = set()
+    for index, item in enumerate(toc):
         raw = item.get("title") if isinstance(item, dict) else str(item)
         title = str(raw or "").strip()
         if not title:
             continue
         norm = _norm_title(title)
-        if not any(_title_match(norm, lab) for lab in labels):
-            missing.append(title)
-    return missing
+        matches = {
+            uid
+            for uid, labels in labels_by_unit.items()
+            if any(_title_match(norm, label) for label in labels)
+        }
+        if matches:
+            matched_units.update(matches)
+        else:
+            missing_indices.append(index)
+
+    # 旧工作区可能连 structured 标题也已本地化，且 align 不含标题行。仅当“未匹配的
+    # 顶层书签”和“未匹配单元”数量一致、顺序一致，且每个单元的结构标题确实等于其
+    # publication 标题（= 源标题已丢失的明确证据）时，才按顺序认定覆盖；源标题仍在
+    # 但匹配不上时不兜底，避免掩盖真实缺口。
+    fallback_indices: set[int] = set()
+    for index in missing_indices:
+        item = toc[index]
+        try:
+            level = int(item.get("level") or 1) if isinstance(item, dict) else 1
+        except (TypeError, ValueError):
+            level = 1
+        if level == 1:
+            fallback_indices.add(index)
+    unmatched_entries = [
+        e
+        for e in entries
+        if str(e.get("id") or "") not in matched_units
+        and str(e.get("kind") or "") != "cover"
+        and e.get("nav") is not False
+    ]
+    if fallback_indices and len(fallback_indices) == len(unmatched_entries):
+        localized = all(
+            structured_titles.get(str(e.get("id") or "")) == _norm_title(e.get("title"))
+            and bool(structured_titles.get(str(e.get("id") or "")))
+            for e in unmatched_entries
+        )
+        if localized:
+            missing_indices = [i for i in missing_indices if i not in fallback_indices]
+
+    return [
+        str(toc[i].get("title") if isinstance(toc[i], dict) else toc[i]).strip()
+        for i in missing_indices
+    ]
 
 
 def restructure(store: RunStore) -> dict[str, Any]:

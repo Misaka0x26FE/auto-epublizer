@@ -60,12 +60,20 @@ def _media_root(store: RunStore) -> Path:
 
 
 def _resolve_media(store: RunStore, rel: str) -> Path | None:
-    """把 raw 页里的 ``media/…`` 引用解析到 ``structured/raw`` 内；越界/缺失 → None。"""
-    root = _media_root(store).resolve()
-    candidate = (root / rel).resolve()
-    if not candidate.is_relative_to(root) or not candidate.is_file():
+    """解析媒体引用：raw 页块用 ``media/…``，单元 md 用 ``raw/media/…``。
+
+    依次相对 ``structured/raw`` 与 ``structured`` 解析；每个根独立做符号链接/越界检查，
+    绝对路径与越界引用一律返回 None。
+    """
+    path = Path(rel)
+    if not rel.strip() or path.is_absolute():
         return None
-    return candidate
+    for root in (_media_root(store), store.structured_dir):
+        resolved_root = root.resolve()
+        candidate = (resolved_root / path).resolve()
+        if candidate.is_relative_to(resolved_root) and candidate.is_file():
+            return candidate
+    return None
 
 
 def collect_cover_candidates(store: RunStore) -> list[dict[str, Any]]:

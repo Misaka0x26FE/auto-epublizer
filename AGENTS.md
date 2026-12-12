@@ -1,4 +1,4 @@
-<!-- i18n: source=AGENTS.zh.md sha256=7b0da908d65af9851147f30bba610837258e7c62ffaab92b629a4f354e9a4f66 -->
+<!-- i18n: source=AGENTS.zh.md sha256=533526cd7daeb72ada8cb1b26ba6a46fee1a503d32cf738886b03d77a1007a9d -->
 > **English** | [中文](AGENTS.zh.md)
 
 # auto-epublizer repository guide (for coding agents developing/maintaining this project)
@@ -164,6 +164,7 @@ auto-epublizer g0                # validate after translation/import (verify ter
 auto-epublizer align-propose --workspace .           # read-only realignment proposal: block→contiguous seq map, ambiguity, uncovered
 auto-epublizer align-apply plan.json [--apply]       # preflight by default; --apply writes md/align transactionally, rolling back the whole group on failure
 auto-epublizer hygiene --workspace .                 # read-only typographic hygiene scan (whitespace/punctuation/mixed script), writes=false
+auto-epublizer hygiene --review --workspace .         # add deduplicated per-key disposition entries and summary
 
 
 # 6. Review (agent task): the agent performs G1–G3 semantic review itself and writes
@@ -477,7 +478,9 @@ multi-column/bookmark chaptering) is in
    (align src ↔ structured bidirectional block-level binding; reverse mismatch = src was
    rewritten/fabricated, blocks import; forward missing block = advisory), note-number set
    difference (`footnote_suspect`, advisory: note numbers present on the source side but
-   absent from the translation, with per-line samples; issue #34).
+   absent from the translation, with per-line samples; issue #34); registered superscript
+   loss or a registered back-note number missing from the translated note set
+   (`footnote_range`, hard; advisory for toc/index and when no registry exists).
 2. **Batch review agent (cheap)**: missing/added/mistranslation/terminology/pronoun; better
    to omit than to over-flag; the JSON protocol must end with `reviewed_segments` +
    `complete:true`, otherwise the whole batch is retried.

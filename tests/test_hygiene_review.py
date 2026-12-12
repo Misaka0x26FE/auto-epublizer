@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 
 import pytest
+from typer.testing import CliRunner
 
 from auto_epublizer import orchestrator as orch
+from auto_epublizer.cli import app
 from auto_epublizer.hygiene_review import collect, review_path, summarize
 
 
@@ -144,3 +146,56 @@ def test_unit_scoped_collect_does_not_mark_other_units_gone(tmp_path: Path) -> N
     scoped = summarize(store, unit_id="ch01")
     assert scoped["status"] == "ok"
     assert scoped["gone"] == 0
+
+
+def test_review_entries_merge_candidates_with_the_same_disposition_key(tmp_path: Path) -> None:
+    """#105：同块同 code 的多个候选是一行处置，不是重复 JSONL。"""
+    store = _store(tmp_path)
+    (store.translation_dir / "body" / "ch01.md").write_text(
+        "# 第一章\n\n这里 alpha beta gamma 都没有翻译。\n", encoding="utf-8"
+    )
+
+    entries = [e for e in collect(store)["entries"] if e["code"] == "primitive_word"]
+    assert len(entries) == 1
+    assert entries[0]["occurrences"] == 3
+    assert entries[0]["schema_version"] == 1
+    assert entries[0]["disposition"] is None
+    assert entries[0]["reason"] == ""
+    assert len(entries[0]["text_sha256"]) == 64
+
+    row = {
+        key: entries[0][key] for key in ("schema_version", "unit", "block", "code", "text_sha256")
+    }
+    _write(store, [{**row, "disposition": "false_positive", "reason": "机构名，已核证"}])
+    summary = summarize(store)
+    assert summary["total"] == summary["closed"] == 1
+    assert summary["open"] == 0
+
+
+def test_cli_review_exposes_fillable_entries_and_summary(tmp_path: Path) -> None:
+    """#105：--review 必须直接给出可填空骨架，不能只给无法定位的汇总。"""
+    store = _store(tmp_path)
+    (store.translation_dir / "body" / "ch01.md").write_text(
+        "# 第一章\n\n这里 alpha beta gamma 都没有翻译。\n", encoding="utf-8"
+    )
+
+    result = CliRunner().invoke(app, ["hygiene", "--workspace", str(store.dir), "--review"])
+    assert result.exit_code == 0, result.output
+    review = json.loads(result.stdout)["review"]
+    assert review["total"] == review["open"] == 1
+    assert review["closed"] == review["stale"] == 0
+    entry = review["entries"][0]
+    assert {"schema_version", "unit", "block", "code", "text_sha256", "context"} <= entry.keys()
+    assert entry["disposition"] is None and entry["reason"] == ""
+
+
+def test_cli_review_bad_file_remains_an_invalid_report(tmp_path: Path) -> None:
+    """坏处置文件是可见的 invalid 状态，不改成 CLI 崩溃或静默通过。"""
+    store = _store(tmp_path)
+    _write(store, [{"schema_version": 1, "unit": "ch01", "code": "half_sentence"}])
+
+    result = CliRunner().invoke(app, ["hygiene", "--workspace", str(store.dir), "--review"])
+    assert result.exit_code == 0, result.output
+    review = json.loads(result.stdout)["review"]
+    assert review["status"] == "invalid"
+    assert "text_sha256" in review["reason"]
