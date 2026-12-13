@@ -55,14 +55,14 @@
       ]
     ],
     "pages": 21,
-    "pdf_sha256": "b9f0815ead9915aff3928c31be274ca443806f643a56fe81e6ce94e231e66beb",
+    "pdf_sha256": "6a1a8c5143a7f4b379ef34110f21d92c276974a7d0ef0f80ec5d1aed4bf93815",
     "pymupdf": "1.28.2",
     "size_mm": [
       148,
       210
     ],
     "text_chars": 5050,
-    "text_sha256": "5928b6c7af385c13e36092173824fd7ca5d16c4fef817e6ef2a29602e3d9b3d3"
+    "text_sha256": "ddf8c8acb8c5f6ddba254bf2b6aaf237fb593df837ad949344f7623cf66f0065"
   },
   "schema_version": 1
 }

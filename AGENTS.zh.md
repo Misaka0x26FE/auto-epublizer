@@ -429,5 +429,6 @@ CI（`.github/workflows/ci.yml`）固定 pandoc 3.1.3 / EPUBCheck 5.2.1 / Java 2
 
 - 中文领域命名与提示词；公共代码带类型提示与简短 docstring。
 - 遵循 pyproject 的 Ruff 规则（目标 Python 3.12）。
+- 封面、PDF 页眉页脚与所有设计层 CJK 文字必须使用 **Noto Sans/Serif CJK SC**；TTC 必须选 SC 面，禁止 Source Han、Songti、SimSun、文泉驿等替代；EPUB 主题仍不声明字体。
 - 提交信息用 Conventional Commits；只暂存本次任务修改的文件；不提交密钥与用户本地数据。
 - 交付前运行受影响测试 + ruff check + ruff format --check。

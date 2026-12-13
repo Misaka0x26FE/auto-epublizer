@@ -25,8 +25,8 @@ THEME_SHA256 = {
 }
 #: 功能性样式层（2026-12-12 加入长串断行与表格收缩，issue #109）
 _STYLE_SHA256 = "a7e082ebf7264b0b247e26383f5c3d48a5e703b403d1549e36e8a26387b726a7"
-#: 2026-11-20：长表跨页，表尾来源仅显示一次。
-PDF_CSS_SHA256 = "bc5bdf17813f5973c175fa9521425fee5483b38baade6d2a564e15f79c14222e"
+#: 2026-12-13：CJK 字体统一 Noto SC，自定义栈自动补 Noto SC 回落。
+PDF_CSS_SHA256 = "181e25cece1852fe7c4f85960941992f7bba9e380efe3b1d612657131aa93338"
 
 
 def test_functional_style_layer_unchanged() -> None:

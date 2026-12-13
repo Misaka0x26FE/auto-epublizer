@@ -29,8 +29,8 @@
 比例见 ``QUARTO_GEOM``/``QUARTO_TYPE``；改这些常数等于改版式，改动后请重跑
 ``tests/test_cover_render.py`` 的对版与可辨认断言。
 
-字体：中文思源宋体、拉丁 Nimbus Roman/Times、行书署名用志莽行书一类手写体；
-全部按系统字体发现，找不到时降级并**明说**（不静默换字体而假装是同一套封面）。
+字体：中文固定使用 Noto Serif CJK SC（TTC 取 SC 面）、拉丁 Nimbus Roman/Times、
+行书署名用志莽行书一类手写体；非 Noto 简体中文字体直接报错，其它缺失项降级并**明说**。
 """
 
 from __future__ import annotations
@@ -53,6 +53,7 @@ from urllib.parse import unquote
 import pymupdf
 
 from auto_common.workspace import RunStore
+from auto_epublizer.fonts import FontPolicyError, find_noto_sc_serif
 
 #: 设计稿（agent 手写，可选）：副书名/原文名/署名行/配色等元数据装不下的内容。
 SPEC_FILE = "preprocessing/cover-spec.json"
@@ -151,13 +152,9 @@ SCRIPT_FONTS = (
     "LXGWWenKai-Regular",
 )
 CJK_FONTS = (
-    "NotoSerifCJK-Regular",
-    "NotoSerifCJKsc-Regular",
-    "SourceHanSerifSC-Regular",
-    "SourceHanSerif-Regular",
-    "Songti",
-    "STSong",
-    "simsun",
+    "NotoSerifSC",
+    "NotoSerifCJKsc",
+    "NotoSerifCJK",
 )
 LATIN_FONTS = (
     "NimbusRoman-Regular",
@@ -190,10 +187,12 @@ class Fonts:
     script: Path | None
     latin_italic: Path | None = None
     missing: tuple[str, ...] = ()
+    cjk_family: str = ""
 
     def describe(self) -> dict[str, Any]:
         return {
             "cjk": self.cjk.name,
+            "cjk_family": self.cjk_family,
             "latin": self.latin.name if self.latin else None,
             "italic": self.latin_italic.name if self.latin_italic else None,
             "script": self.script.name if self.script else None,
@@ -374,14 +373,10 @@ def find_fonts(*, cjk: str = "", latin: str = "", script: str = "") -> Fonts:
                 return match
         return None
 
-    cjk_path = _pick(
-        cjk, CJK_FONTS, ("Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun")
-    )
-    if cjk_path is None:
-        raise CoverError(
-            "找不到中文字体（思源宋体/Noto Serif CJK）；"
-            "安装 fonts-noto-cjk 或在配置 cover.font_serif 指定 .otf/.ttf"
-        )
+    try:
+        cjk_path, cjk_family = find_noto_sc_serif(cjk)
+    except FontPolicyError as exc:
+        raise CoverError(str(exc)) from exc
     latin_path = _pick(latin, LATIN_FONTS, ("Nimbus Roman", "Times New Roman", "Liberation Serif"))
     if latin_path is None:
         missing.append("latin")
@@ -396,6 +391,7 @@ def find_fonts(*, cjk: str = "", latin: str = "", script: str = "") -> Fonts:
         script=script_path,
         latin_italic=_italic_sibling(latin_path),
         missing=tuple(missing),
+        cjk_family=cjk_family,
     )
 
 

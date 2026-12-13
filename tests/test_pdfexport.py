@@ -18,6 +18,7 @@ from typer.testing import CliRunner
 from auto_epublizer import orchestrator as orch
 from auto_epublizer import pdfexport
 from auto_epublizer.cli import app
+from auto_epublizer.fonts import is_noto_sc_font
 from auto_epublizer.qa import artifacts_digest
 
 _PNG = base64.b64decode(
@@ -734,9 +735,7 @@ def test_mixed_script_uses_latin_first_with_cjk_fallback(tmp_path: Path) -> None
         any(hint in name.casefold() for hint in ("nimbus", "liberation", "dejavu"))
         for name in latin
     ), latin
-    assert cjk and all(
-        any(hint in name.casefold() for hint in ("cjk", "songti", "simsun")) for name in cjk
-    ), cjk
+    assert cjk and all(is_noto_sc_font(name) for name in cjk), cjk
     codes = {finding["code"] for finding in result.diagnostics["findings"]}
     assert not {"W_PDF_FONT_LATIN_USES_CJK", "W_PDF_FONT_CJK_USES_LATIN"} & codes
     with pymupdf.open(result.out) as doc:
@@ -1263,7 +1262,8 @@ def test_font_stack_env_override_is_used(monkeypatch) -> None:
     css = pdfexport.PrintStyle().css()
     assert '"Nimbus Roman"' in css and '"Noto Serif CJK SC TTF"' in css
     monkeypatch.setenv("AEP_PDF_FONT", '"Custom Serif", serif')
-    assert '"Custom Serif", serif' in pdfexport.PrintStyle().css()
+    css = pdfexport.PrintStyle().css()
+    assert '"Custom Serif"' in css and '"Noto Serif CJK SC"' in css
 
 
 def test_clear_markers_removes_marker_span_without_touching_neighbours() -> None:
@@ -1350,7 +1350,8 @@ def test_font_stack_precedence_config_over_env_over_default(monkeypatch) -> None
     monkeypatch.delenv("AEP_PDF_FONT", raising=False)
     monkeypatch.setenv("AEP_PDF_FONT", '"Env Serif", serif')
     assert '"Env Serif"' in pdfexport.PrintStyle().css()
-    assert '"Config Serif"' in pdfexport.PrintStyle(font_stack='"Config Serif", serif').css()
+    config_css = pdfexport.PrintStyle(font_stack='"Config Serif", serif').css()
+    assert '"Config Serif"' in config_css and '"Noto Serif CJK SC"' in config_css
 
     cjk_first = '"Noto Serif CJK SC", "Nimbus Roman", serif'
     assert cjk_first in pdfexport.PrintStyle(font_stack=cjk_first).css()

@@ -88,6 +88,11 @@ def _fonts_or_skip() -> cv.Fonts:
         pytest.skip("系统缺中文字体，跳过渲染断言")
 
 
+def test_cover_cjk_font_is_noto_sc() -> None:
+    fonts = _fonts_or_skip()
+    assert "Noto" in fonts.cjk_family and "SC" in fonts.cjk_family
+
+
 # ---------------------------------------------------------------- 设计解析
 def test_spec_uses_translated_title_and_source_title() -> None:
     spec = cv.resolve_spec(

@@ -265,13 +265,17 @@
 
 | 用途 | 缺省发现顺序 | 缺失后果 |
 |---|---|---|
-| 中文宋体（必需） | 思源宋体 Noto Serif CJK / Source Han Serif / 宋体 | **直接报错**（没有中文就无法排版） |
+| 中文宋体（必需） | Noto Serif CJK SC / Noto Serif SC（TTC 取 SC 面） | **直接报错**（非 Noto 简体中文也报错） |
 | 拉丁衬线（可选） | Nimbus Roman → Times New Roman → Liberation Serif | 原文书名改用中文字体排，输出里明说 |
 | 拉丁斜体（可选） | 拉丁衬线的同族斜体（`-Italic`/`-Oblique`） | quarto 的原文名退回正体（仍是拉丁衬线） |
 | 行书署名（可选） | 志莽行书 → 马善政 → 龙藏 → 华文行楷 | 署名降级为宋体（位置不变），输出里明说 |
 
 显式指定：配置 `cover.font_serif` / `cover.font_latin` / `cover.imprint_font`（文件路径）。
-`"$AEP_CLI" doctor` 的 `cover-fonts` 一行给出实际选中的文件与缺失项。
+`"$AEP_CLI" doctor` 的 `cover-fonts` 一行给出实际选中的字体族、文件与缺失项。
+
+> **CJK 字体硬约束**：封面中的中文只能使用 Noto Serif/Sans CJK SC。`.ttc` 会先定位并
+> 缓存 SC 面，避免 PyMuPDF 默认取到 JP 面；Source Han、宋体、SimSun、文泉驿等替代族
+> 直接报错，不静默降级。
 
 > 行书字体是第三方 OFL 字库，**不随本仓库分发**。想要毛笔署名，装一款
 > （如 [Zhi Mang Xing](https://fonts.google.com/specimen/Zhi+Mang+Xing)）到系统字体目录，
@@ -296,7 +300,7 @@
 | `未知意象` | `--motif` 拼错 | 取 `none` / `globe` / `arch` |
 | `未知封面格式` | `--format` 拼错 | 取 `png` / `jpeg` |
 | `未知色板 / 未知开本` | 名字拼错，或用了已停用版式的色板名 | 按上表取（`crimson` 是旧版式的） |
-| `找不到中文字体` | 系统无 CJK 字体 | 装 `fonts-noto-cjk` 或配 `cover.font_serif` |
+| `找不到中文字体` / `CJK 字体必须是 Noto Sans/Serif CJK SC` | 系统缺 Noto SC，或显式配置了其它 CJK 族 | 装 `fonts-noto-cjk`，或把 `cover.font_serif` 指向 Noto Serif CJK SC |
 | `⚠ 未找到行书字库` | 行书缺失，已降级宋体 | 装行书字体或配 `cover.imprint_font`；接受降级也可以 |
 | 事件 `cover_regenerated` | 元数据/设计稿变了，构建期已重绘 | 正常；确认封面文字确实跟着变了 |
 | 事件 `cover_generated_stale` | 设计变了但 `cover.auto_sync=false` | 手动重跑 `cover`，或打开 `auto_sync` |
