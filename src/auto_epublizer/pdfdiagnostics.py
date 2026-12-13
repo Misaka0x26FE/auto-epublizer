@@ -13,6 +13,8 @@ from typing import Any
 
 import pymupdf
 
+from auto_epublizer.fonts import is_noto_sc_font
+
 _PREFIX = 24
 _CJK_CHAR = re.compile(r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]")
 _LATIN_CHAR = re.compile(r"[A-Za-z\u00c0-\u00d6\u00d8-\u00f6\u00f8-\u00ff]")
@@ -326,6 +328,19 @@ def diagnose_pdf(
                 latin_chars = len(_LATIN_CHAR.findall(text))
                 if cjk_chars:
                     script_fonts["cjk"][font] += cjk_chars
+                    if not is_noto_sc_font(font):
+                        key = ("E_PDF_FONT_CJK_NON_NOTO", font)
+                        if key not in font_finding_keys:
+                            font_finding_keys.add(key)
+                            findings.append(
+                                {
+                                    "level": "error",
+                                    "code": key[0],
+                                    "page": page.number + 1,
+                                    "font": font,
+                                    "text": text[:80],
+                                }
+                            )
                 if latin_chars:
                     script_fonts["latin"][font] += latin_chars
                 if latin_chars >= 3 and font_kind == "cjk":

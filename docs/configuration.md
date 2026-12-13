@@ -1,4 +1,4 @@
-<!-- i18n: source=configuration.zh.md sha256=ca4fd550d99a6fc1a9adb68e910f1cd7f974185fa9380e8c1c23bb4da500ae68 -->
+<!-- i18n: source=configuration.zh.md sha256=38ca7a37ada40411e7aa1b96f49d7dcba2aa4c616e4b3f4e1044021e39909535 -->
 > **English** | [中文](configuration.zh.md)
 
 # Configuration reference (target `config.yaml` schema)
@@ -38,8 +38,8 @@ pdf:
   mineru_model: pipeline  # pipeline (default, deterministic, zero hallucination) | vlm (high precision, internally a VLM)
   mineru_language: ch     # MinerU OCR language (PaddleOCR language code: ch/en/ja/…)
   mineru_batch_pages: 200 # automatically batch above this page count (MinerU single-file ≤200 pages limit; ≤0 disables)
-  font_stack: ""          # print PDF font stack (CSS font-family); empty = Latin-first default,
-                          # AEP_PDF_FONT may override the default, this key wins
+  font_stack: ""          # print PDF font stack (CSS font-family); empty = Latin-first + Noto SC fallback,
+                          # custom stacks receive Noto SC automatically; AEP_PDF_FONT may override the default, this key wins
   print_css: ""           # extra print CSS file (relative to the workspace); no @import/remote URL, ≤256 KiB
 
 # ── Pandoc import (DOCX/HTML/EPUB) ──────────────────────────
@@ -76,7 +76,7 @@ cover:
   dpi: 300                # raster resolution (72–1200)
   imprint: "马加丹汉化组"  # signature at the bottom; empty string = no signature line
   imprint_font: ""        # brush font file; empty = auto-discovery (Zhi Mang Xing / Ma Shan Zheng / …)
-  font_serif: ""          # CJK serif file; empty = auto-discovery (Noto Serif CJK / Songti)
+  font_serif: ""          # CJK serif file; empty = auto-discover Noto Serif CJK SC (SC face for TTC)
   font_latin: ""          # Latin serif file; empty = auto-discovery (Nimbus Roman / Times)
   auto_sync: true         # re-render during build when the design digest went stale
 
@@ -132,8 +132,7 @@ Rules that matter:
   only when the design digest changed (`auto_sync`).
 - **No semantic guessing.** Missing subtitle/nationality/role stay empty or neutral; the CLI
   never slices sentences out of `description`.
-- **Fonts are discovered, degradations are announced.** A CJK serif is required; missing Latin
-  serif or brush signature degrade and say so (`doctor` exposes `cover-fonts`).
+- **CJK fonts are Noto Simplified Chinese only.** Covers and designed CJK text must use Noto Serif/Sans CJK SC; TTC files select the SC face. Source Han, Songti, SimSun, WenQuanYi, and other substitutes are rejected. Missing Latin serif or brush signature still degrade with an explicit notice (`doctor` exposes `cover-fonts`).
 
 Full layout ratios, palettes, design-sheet schema and troubleshooting:
 `skills/auto-epublizer/references/cover.md`.

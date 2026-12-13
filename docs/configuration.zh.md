@@ -34,8 +34,8 @@ pdf:
   mineru_model: pipeline  # pipeline（默认，确定性、零幻觉）| vlm（高精度，内部为 VLM）
   mineru_language: ch     # MinerU OCR 语言（PaddleOCR 语言码：ch/en/ja/…）
   mineru_batch_pages: 200 # >此页数自动分批（MinerU 单文件 ≤200 页限制；≤0 关闭）
-  font_stack: ""          # 印刷 PDF 字体栈（CSS font-family）；空=拉丁优先默认栈，
-                          # 环境变量 AEP_PDF_FONT 可覆盖默认，本项优先级更高
+  font_stack: ""          # 印刷 PDF 字体栈（CSS font-family）；空=拉丁优先 + Noto SC 回落，
+                          # 自定义栈自动补 Noto SC；AEP_PDF_FONT 可覆盖默认，本项优先级更高
   print_css: ""           # 追加的印刷 CSS 文件（相对工作区）；禁 @import/远程 URL，上限 256 KiB
 
 # ── Pandoc 导入（DOCX/HTML/EPUB）────────────────────────────
@@ -70,7 +70,7 @@ cover:
   dpi: 300                # 位图分辨率（72–1200）
   imprint: "马加丹汉化组"  # 底部署名；空串=不画署名行
   imprint_font: ""        # 行书字体文件；空=自动发现（志莽行书/马善政/…）
-  font_serif: ""          # 中文宋体文件；空=自动发现（思源宋体/宋体）
+  font_serif: ""          # 中文宋体文件；空=自动发现 Noto Serif CJK SC（TTC 取 SC 面）
   font_latin: ""          # 拉丁衬线文件；空=自动发现（Nimbus Roman/Times）
   auto_sync: true         # 构建期发现封面设计摘要过期时自动重绘
 
@@ -126,8 +126,7 @@ auto-epublizer cover --workspace <ws> --remove
   （`auto_sync`）。
 - **不做语义猜测**：缺副书名/国籍/角色就空着或写中性表述，CLI 绝不从 `description`
   里切句子。
-- **字体是发现的，降级是明说的**：中文字体必需；缺拉丁衬线或行书署名时降级并写明
-  （`doctor` 的 `cover-fonts` 一行）。
+- **CJK 字体统一 Noto 简体中文**：封面与设计层中文必须用 Noto Serif/Sans CJK SC；TTC 取 SC 面，Source Han、宋体、SimSun、文泉驿等替代会直接报错。缺拉丁衬线或行书署名时仍按既有规则降级并写明（`doctor` 的 `cover-fonts` 一行）。
 
 完整版式比例、色板、设计稿 schema 与故障排查：`skills/auto-epublizer/references/cover.zh.md`。
 

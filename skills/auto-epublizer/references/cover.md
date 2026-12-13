@@ -1,4 +1,4 @@
-<!-- i18n: source=cover.zh.md sha256=450cdbe66f23c5b9bed5c08e665980bb802e85fd6045f1906b6a2f28d50a672b -->
+<!-- i18n: source=cover.zh.md sha256=21d045d1ea3ee2ca4336f14abe8a08d0552a69305769b02fa4112f25ab175397 -->
 > **English** | [中文](cover.zh.md)
 
 # Generated cover (quarto 界栏 / hanze-academic 汉译学术本)
@@ -280,13 +280,17 @@ Three rules for writing the design sheet:
 
 | Use | Discovery order | When missing |
 |---|---|---|
-| CJK serif (required) | Noto Serif CJK / Source Han Serif / Songti | **hard error** |
+| CJK serif (required) | Noto Serif CJK SC / Noto Serif SC (SC face for TTC) | **hard error**, including non-Noto CJK families |
 | Latin serif (optional) | Nimbus Roman → Times New Roman → Liberation Serif | original title falls back to the CJK font, and the command says so |
 | Latin italic (optional) | same family's `-Italic`/`-Oblique` | quarto's original title falls back to roman (still Latin serif) |
 | Brush signature (optional) | Zhi Mang Xing → Ma Shan Zheng → Long Cang → STXingkai | signature degrades to serif (same position), and the command says so |
 
 Explicit paths: config `cover.font_serif` / `cover.font_latin` / `cover.imprint_font`.
-`"$AEP_CLI" doctor` reports the chosen files and anything missing under `cover-fonts`.
+`"$AEP_CLI" doctor` reports the chosen families, files, and anything missing under `cover-fonts`.
+
+> **CJK font hard constraint**: cover CJK text may use only Noto Serif/Sans CJK SC. A `.ttc`
+> is inspected and its SC face is cached before rendering, so PyMuPDF cannot silently select
+> the JP face. Source Han, Songti, SimSun, WenQuanYi, and other substitute families are rejected.
 
 > Brush fonts are third-party OFL webfonts and are **not distributed with this repository**.
 > Install one (e.g. [Zhi Mang Xing](https://fonts.google.com/specimen/Zhi+Mang+Xing)) into the
@@ -314,7 +318,7 @@ Explicit paths: config `cover.font_serif` / `cover.font_latin` / `cover.imprint_
 | `未知意象` | misspelled `--motif` | use `none` / `globe` / `arch` |
 | `未知封面格式` | misspelled `--format` | use `png` / `jpeg` |
 | `未知色板 / 未知开本` | misspelled, or a palette from the retired layout | use the table above (`crimson` belonged to the old one) |
-| `找不到中文字体` | no CJK font | install `fonts-noto-cjk` or set `cover.font_serif` |
+| `找不到中文字体` / `CJK 字体必须是 Noto Sans/Serif CJK SC` | no Noto SC font, or an explicit non-Noto CJK family | install `fonts-noto-cjk`, or point `cover.font_serif` at Noto Serif CJK SC |
 | `⚠ 未找到行书字库` | brush font missing, degraded | install one or set `cover.imprint_font`; accepting the fallback is fine |
 | event `cover_regenerated` | metadata/design changed, re-rendered during build | normal; confirm the cover text changed |
 | event `cover_generated_stale` | design changed while `cover.auto_sync=false` | re-run `cover`, or enable `auto_sync` |

@@ -1,4 +1,4 @@
-<!-- i18n: source=AGENTS.zh.md sha256=533526cd7daeb72ada8cb1b26ba6a46fee1a503d32cf738886b03d77a1007a9d -->
+<!-- i18n: source=AGENTS.zh.md sha256=98df9797ad028837edb3496581d055412e238697443ef281f608eb1fdccf5f09 -->
 > **English** | [中文](AGENTS.zh.md)
 
 # auto-epublizer repository guide (for coding agents developing/maintaining this project)
@@ -563,6 +563,7 @@ When fixing a defect, first add the smallest failing regression test; test data 
 
 - Chinese domain naming and prompts; public code has type hints and short docstrings.
 - Follow the Ruff rules in pyproject (target Python 3.12).
+- Covers, PDF running heads/folios, and all designed CJK text must use **Noto Sans/Serif CJK SC**; TTC files must select the SC face. Source Han, Songti, SimSun, WenQuanYi, and other substitutes are not accepted. EPUB themes still declare no font family.
 - Commit messages use Conventional Commits; stage only the files changed by the current
   task; never commit secrets or user-local data.
 - Before delivery, run the affected tests + ruff check + ruff format --check.

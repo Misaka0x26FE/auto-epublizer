@@ -49,6 +49,7 @@ import pymupdf
 
 from auto_common.workspace import source_sha256
 
+from .fonts import ensure_noto_sc_fallback, find_noto_sc_serif
 from .pdftoc import canonical_href, inject_anchor_markers, is_toc_document, rewrite_toc
 from .pdftoc import member_href as _member_href
 from .typography import PRINT, css_number, em_number
@@ -338,11 +339,8 @@ class PrintStyle:
             body_pt=self.body_pt,
             note_pt=self.note_pt,
             line_height=self.line_height,
-            font_stack=self.font_stack
-            or os.environ.get(
-                "AEP_PDF_FONT",
-                '"Nimbus Roman", "Liberation Serif", "DejaVu Serif", '
-                '"Noto Serif CJK SC TTF", "Noto Serif CJK SC", serif',
+            font_stack=ensure_noto_sc_fallback(
+                self.font_stack or os.environ.get("AEP_PDF_FONT", "")
             ),
             body_indent_em=em_number(metrics.body_indent_em),
             h1_pt=round(self.body_pt * metrics.heading_scales[0], 1),
@@ -1085,20 +1083,20 @@ def _running_font_path() -> str:
     return path if path and Path(path).is_file() else ""
 
 
-def _running_font(text: str) -> tuple[str, pymupdf.Font]:
-    """按标题文字选字体：优先 AEP_PDF_RUNNING_FONT（TrueType），否则内置字体。"""
+def _running_font(text: str) -> tuple[str, pymupdf.Font, str | None]:
+    """页眉字体：CJK 必须用 Noto Serif SC；拉丁可沿用环境变量或 Helvetica。"""
     path = _running_font_path()
+    has_cjk = any(_CJK_INLINE.search(char) for char in text)
     if path:
-        try:
-            return "aeprun", pymupdf.Font(fontfile=path)
-        except Exception:  # noqa: BLE001 - 字体不可用时退回内置字体
-            pass
-    if any(ord(char) > 0x2E7F for char in text):
-        try:
-            return "china-s", pymupdf.Font("china-s")
-        except Exception:  # noqa: BLE001 - 字体不可用时退回 Helvetica 但不静默误画
-            return "helv", pymupdf.Font("helv")
-    return "helv", pymupdf.Font("helv")
+        if has_cjk:
+            path, _family = find_noto_sc_serif(path)
+        path = str(path)
+        return "aeprun", pymupdf.Font(fontfile=path), path
+    if has_cjk:
+        path, _family = find_noto_sc_serif()
+        path = str(path)
+        return "aepnoto", pymupdf.Font(fontfile=path), path
+    return "helv", pymupdf.Font("helv"), None
 
 
 def _fit_running_title(
@@ -1156,7 +1154,7 @@ def stamp_folios(
             continue
         # 书籍惯例：偶数页（翻开的左页）放书名，奇数页放章名。
         raw_title = book if book and page_no % 2 == 0 else titles.get(section, "")
-        fontname, font = _running_font(str(raw_title))
+        fontname, font, font_path = _running_font(str(raw_title))
         title = _fit_running_title(
             raw_title,
             max_width=page.rect.width - 100,
@@ -1171,7 +1169,7 @@ def stamp_folios(
             title,
             fontsize=8.0,
             fontname=fontname,
-            fontfile=run_path or None,
+            fontfile=font_path,
             color=(0.45, 0.45, 0.45),
         )
 
