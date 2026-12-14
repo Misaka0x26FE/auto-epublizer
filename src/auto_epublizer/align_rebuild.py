@@ -131,16 +131,15 @@ def _shape(plan: dict[str, Any]) -> None:
 
 
 def _unit_plan(store: RunStore, entry: dict[str, Any], *, rule_version: str) -> dict[str, Any]:
-    allowed = {
+    required = {
         "unit",
         "translation_sha256",
         "align_sha256",
         "rows",
         "approved",
     }
-    if rule_version == RULE_VERSION:
-        allowed.add("translation_md")
-    if set(entry) != allowed:
+    allowed = required | {"translation_md"} if rule_version == RULE_VERSION else required
+    if not required.issubset(entry) or not set(entry).issubset(allowed):
         raise ValueError("重建单元字段缺失或含未知列")
     if entry["approved"] is not True:
         raise ValueError(f"重建单元未明确批准：{entry.get('unit')}")

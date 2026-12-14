@@ -124,6 +124,23 @@ def test_apply_writes_rows_and_registers_baseline(tmp_path: Path) -> None:
     assert unit.meta["align_structure"] == structure_digest(spans)
 
 
+def test_v2_plan_without_translation_md_keeps_align_only_behavior(tmp_path: Path) -> None:
+    store = _workspace(tmp_path)
+    _write_products(store, "# 第一章\n\n第一句。\n\n第二句。\n", _rows())
+    orch.import_translations(store)
+    rows = _rows()
+    rows[0]["note"] = "rebuilt"
+    plan = _plan(store, rows)
+    plan["rule_version"] = "align-rebuild-2"
+    target = store.translation_dir / "body/ch01.md"
+    before = target.read_bytes()
+
+    result = align_rebuild.apply_align_rebuild(store, plan, apply=True)
+
+    assert result["status"] == "applied"
+    assert target.read_bytes() == before
+
+
 def test_v2_apply_writes_translation_and_align_for_many_to_one(tmp_path: Path) -> None:
     store = _workspace(tmp_path)
     _write_products(store, "# 第一章\n\n第一句。\n\n第二句。\n", _rows())

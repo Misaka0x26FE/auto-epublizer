@@ -58,7 +58,7 @@
 ## 验收
 
 - `pytest tests/test_align_proposal.py tests/test_align_rebuild.py tests/test_align_blocks.py -q` 全绿；
-- 全量 `pytest -q`：1649 passed / 4 skipped；
+- 全量 `pytest -q`：1650 passed / 4 skipped；
 - `ruff check .`、`ruff format --check .`、`python3 scripts/i18n.py --check` 通过；
 - 合成标题行样本与真实工作区只读探针均不再因标题行整单元退化为 `propose`；
 - n:1 与 1:n 均有端到端事务测试，回滚后 md 与 align 同时恢复。
