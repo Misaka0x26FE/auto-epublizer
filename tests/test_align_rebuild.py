@@ -64,6 +64,28 @@ def _rows() -> list[dict]:
     ]
 
 
+def _plan_v2(store, rows: list[dict], translation_md: str) -> dict:
+    pub = store.load_publication()
+    unit = pub.units[0]
+    target = store.translation_dir / unit.meta["rel_path"]
+    align = store.unit_align_path(unit.id)
+    return {
+        "schema_version": "1",
+        "rule_version": "align-rebuild-2",
+        "source_sha256": pub.meta.source_sha256,
+        "units": [
+            {
+                "unit": unit.id,
+                "translation_sha256": _sha(target.read_bytes()),
+                "align_sha256": _sha(align.read_bytes()),
+                "translation_md": translation_md,
+                "rows": rows,
+                "approved": True,
+            }
+        ],
+    }
+
+
 def _prepare(tmp_path: Path):
     store = _workspace(tmp_path)
     _write_products(store, "# 第一章\n\n第一句。\n", _rows()[:1])
@@ -100,6 +122,87 @@ def test_apply_writes_rows_and_registers_baseline(tmp_path: Path) -> None:
     )
     assert issues == []
     assert unit.meta["align_structure"] == structure_digest(spans)
+
+
+def test_v2_apply_writes_translation_and_align_for_many_to_one(tmp_path: Path) -> None:
+    store = _workspace(tmp_path)
+    _write_products(store, "# 第一章\n\n第一句。\n\n第二句。\n", _rows())
+    orch.import_translations(store)
+    merged = "# 第一章\n\n第一句。第二句。\n"
+    plan = _plan_v2(store, _rows(), merged)
+
+    result = align_rebuild.apply_align_rebuild(store, plan, apply=True)
+
+    assert result["status"] == "applied"
+    target = store.translation_dir / "body/ch01.md"
+    assert target.read_text(encoding="utf-8") == merged
+    from auto_translator.review import align_block_spans
+    from auto_translator.translation.align import read_align
+
+    spans, issues = align_block_spans(merged, read_align(store.unit_align_path("ch01")))
+    assert issues == []
+    assert [(s["seq_start"], s["seq_end"]) for s in spans] == [(1, 2)]
+    assert align_rebuild.apply_align_rebuild(store, plan, apply=True)["status"] == "already_applied"
+
+
+def test_v2_apply_writes_translation_and_align_for_one_to_many(tmp_path: Path) -> None:
+    src = tmp_path / "book.md"
+    src.write_text("# Chapter I\n\nFirst sentence here. Second sentence here.\n", encoding="utf-8")
+    store = orch.init(str(src), workspace_dir=tmp_path / "ws")
+    old_rows = [
+        {
+            "seq": 1,
+            "src": "First sentence here. Second sentence here.",
+            "tgt": "第一句。第二句。",
+            "note": None,
+        }
+    ]
+    _write_products(store, "# 第一章\n\n第一句。第二句。\n", old_rows)
+    orch.import_translations(store)
+    split_md = "# 第一章\n\n第一句。\n\n第二句。\n"
+    split_rows = [
+        {"seq": 1, "src": "First sentence here.", "tgt": "第一句。", "note": "split"},
+        {"seq": 2, "src": "Second sentence here.", "tgt": "第二句。", "note": "split"},
+    ]
+    plan = _plan_v2(store, split_rows, split_md)
+
+    result = align_rebuild.apply_align_rebuild(store, plan, apply=True)
+
+    assert result["status"] == "applied"
+    target = store.translation_dir / "body/ch01.md"
+    assert target.read_text(encoding="utf-8") == split_md
+    from auto_translator.review import align_block_spans
+    from auto_translator.translation.align import read_align
+
+    spans, issues = align_block_spans(split_md, read_align(store.unit_align_path("ch01")))
+    assert issues == []
+    assert [(s["seq_start"], s["seq_end"]) for s in spans] == [(1, 1), (2, 2)]
+
+
+def test_v2_write_failure_rolls_back_translation_and_align(tmp_path: Path, monkeypatch) -> None:
+    store = _workspace(tmp_path)
+    _write_products(store, "# 第一章\n\n第一句。\n\n第二句。\n", _rows())
+    orch.import_translations(store)
+    merged = "# 第一章\n\n第一句。第二句。\n"
+    plan = _plan_v2(store, _rows(), merged)
+    target = store.translation_dir / "body/ch01.md"
+    align = store.unit_align_path("ch01")
+    before_target = target.read_bytes()
+    before_align = align.read_bytes()
+    real_replace = align_rebuild._replace
+    calls = {"n": 0}
+
+    def flaky(path, data):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise OSError("disk full")
+        return real_replace(path, data)
+
+    monkeypatch.setattr(align_rebuild, "_replace", flaky)
+    with pytest.raises(ValueError, match="已回滚"):
+        align_rebuild.apply_align_rebuild(store, plan, apply=True)
+    assert target.read_bytes() == before_target
+    assert align.read_bytes() == before_align
 
 
 def test_changed_align_after_plan_is_rejected(tmp_path: Path) -> None:

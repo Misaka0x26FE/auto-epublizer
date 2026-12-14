@@ -120,8 +120,8 @@ auto-epublizer import [--unit <id>] [--terms preprocessing/terms.csv] [--reviewe
                                  # --force 对 reviewed/built 单元重跑阻断校验（交付后修订重登记；
                                  # 通过保持原状态，失败回退 aligned）
 auto-epublizer g0                # 翻译/导入后立即静态校验（术语逐条核证；有理由的按单元豁免为 advisory）
-auto-epublizer align-propose --workspace .            # 只读重对齐提案：块→连续 seq 映射、歧义与未覆盖
-auto-epublizer align-apply plan.json [--apply]        # 默认预检；--apply 事务写 md/align，失败整组回滚
+auto-epublizer align-propose --workspace .            # 只读重对齐提案：1:1/n:1/1:n 关系、标题行规范化、歧义与未覆盖
+auto-epublizer align-apply plan.json [--apply]        # 默认预检；规则 align-rebuild-2 事务写译文 md + align（支持 n:1 与 1:n），失败整组回滚
 auto-epublizer hygiene --workspace .                  # 只读排版卫生扫描（空白/标点/混排等），writes=false
 auto-epublizer hygiene --review --workspace .          # 附逐条处置骨架（按 unit/block/code 去重）与汇总
 

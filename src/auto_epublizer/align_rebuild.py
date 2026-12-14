@@ -5,6 +5,8 @@
 默认完全只读（dry-run）；``apply=True`` 才写入，并且：
 
 - 计划绑定源件摘要、每个单元的 translation/align 基线摘要；预检后文件变化即拒绝；
+- 规则 ``align-rebuild-2`` 可同时提交新的 ``translation_md`` 与 align，覆盖 n:1 合并和
+  1:n 拆分；旧规则 ``align-rebuild-1`` 保持只写 align；
 - 全量预检（seq 连续、md↔align 文本一致、源保真反向不通过则阻断）在写盘前完成；
 - 先持久化含旧字节的事务日志，再逐文件替换；任一失败按日志恢复旧件；
 - 成功后重新登记 ``meta.align_structure`` 与导入摘要，并把 reviewed/built 回退到
@@ -32,7 +34,8 @@ from auto_translator.review import (
 )
 from auto_translator.translation.align import read_align, write_align
 
-RULE_VERSION = "align-rebuild-1"
+RULE_VERSION = "align-rebuild-2"
+_LEGACY_RULE_VERSION = "align-rebuild-1"
 _CLOSED = {"applied", "rolled_back"}
 _OPEN = {"pending", "rollback_incomplete"}
 
@@ -120,18 +123,24 @@ def _rows_payload(rows: list[dict[str, Any]]) -> bytes:
 def _shape(plan: dict[str, Any]) -> None:
     if set(plan) != {"schema_version", "rule_version", "source_sha256", "units"}:
         raise ValueError("重建计划字段缺失或含未知列")
-    if plan["schema_version"] != "1" or plan["rule_version"] != RULE_VERSION:
+    if plan["schema_version"] != "1" or plan["rule_version"] not in {
+        _LEGACY_RULE_VERSION,
+        RULE_VERSION,
+    }:
         raise ValueError("重建工具/规则版本不匹配")
 
 
-def _unit_plan(store: RunStore, entry: dict[str, Any]) -> dict[str, Any]:
-    if set(entry) != {
+def _unit_plan(store: RunStore, entry: dict[str, Any], *, rule_version: str) -> dict[str, Any]:
+    allowed = {
         "unit",
         "translation_sha256",
         "align_sha256",
         "rows",
         "approved",
-    }:
+    }
+    if rule_version == RULE_VERSION:
+        allowed.add("translation_md")
+    if set(entry) != allowed:
         raise ValueError("重建单元字段缺失或含未知列")
     if entry["approved"] is not True:
         raise ValueError(f"重建单元未明确批准：{entry.get('unit')}")
@@ -145,8 +154,6 @@ def _unit_plan(store: RunStore, entry: dict[str, Any]) -> dict[str, Any]:
     if not tgt_path.is_file():
         raise ValueError(f"缺少译文文件：{tgt_path}")
     tgt_bytes = tgt_path.read_bytes()
-    if _hash(tgt_bytes) != entry["translation_sha256"]:
-        raise ValueError(f"译文基线已变更：{unit.id}")
     align_path = store.unit_align_path(unit.id)
     current_align = align_path.read_bytes() if align_path.is_file() else b""
     rows = entry["rows"]
@@ -160,7 +167,23 @@ def _unit_plan(store: RunStore, entry: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"存在空原文：{unit.id}")
         if not str(row.get("tgt") or "").strip():
             raise ValueError(f"存在空译文：{unit.id}")
-    md = tgt_bytes.decode("utf-8")
+
+    translation = None
+    if "translation_md" in entry:
+        if not isinstance(entry["translation_md"], str):
+            raise ValueError(f"translation_md 必须是文本：{unit.id}")
+        new_tgt_bytes = entry["translation_md"].encode("utf-8")
+        md = entry["translation_md"]
+        translation = {
+            "path": tgt_path.relative_to(store.dir).as_posix(),
+            "before": tgt_bytes,
+            "after": new_tgt_bytes,
+            "old_sha256": _hash(tgt_bytes),
+            "new_sha256": _hash(new_tgt_bytes),
+        }
+    else:
+        md = tgt_bytes.decode("utf-8")
+
     drift = md_align_drift(md, rows, title=unit.title)
     if drift:
         raise ValueError(f"译文与对照表不一致：{unit.id}：{drift[0]}")
@@ -180,10 +203,18 @@ def _unit_plan(store: RunStore, entry: dict[str, Any]) -> dict[str, Any]:
     new_bytes = _rows_payload(rows)
     new_digest = structure_digest(spans)
     baseline = (unit.meta or {}).get("align_structure")
-    if align_path.is_file() and current_align == new_bytes and baseline == new_digest:
+    translation_unchanged = translation is None or translation["before"] == translation["after"]
+    if (
+        align_path.is_file()
+        and current_align == new_bytes
+        and translation_unchanged
+        and baseline == new_digest
+    ):
         status = "already_applied"
     else:
         # 只有确实需要写入时才要求旧基线仍匹配：成功后用原计划重试应幂等。
+        if _hash(tgt_bytes) != entry["translation_sha256"]:
+            raise ValueError(f"译文基线已变更：{unit.id}")
         if entry["align_sha256"] is not None and _hash(current_align) != entry["align_sha256"]:
             raise ValueError(f"对照表基线已变更：{unit.id}")
         status = "pending"
@@ -194,6 +225,7 @@ def _unit_plan(store: RunStore, entry: dict[str, Any]) -> dict[str, Any]:
         "after": new_bytes,
         "old_sha256": _hash(current_align),
         "new_sha256": _hash(new_bytes),
+        "translation": translation,
         "align_structure": new_digest,
         "align_boundary": boundary_digest(spans),
         "status": status,
@@ -256,6 +288,8 @@ def _restore_journal(store: RunStore, path: Path, journal: dict[str, Any]) -> li
         except (OSError, ValueError):
             errors.append(f"{item.get('unit')}:文件恢复失败")
     for item in reversed(files):
+        if item.get("register") is False:
+            continue
         status_before = item.get("status_before")
         meta_before = item.get("meta_before")
         if status_before is None or meta_before is None:
@@ -289,6 +323,41 @@ def recover_align_rebuild(store: RunStore) -> dict[str, Any]:
     return {"status": "recovered", "transactions": len(paths)}
 
 
+def _file_entries(
+    item: dict[str, Any], snapshots: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    snapshot = snapshots.get(item["unit"], {})
+    translation = item.get("translation")
+    if translation is not None:
+        entries.append(
+            {
+                "path": translation["path"],
+                "unit": item["unit"],
+                "register": False,
+                "status_before": snapshot.get("status"),
+                "meta_before": snapshot.get("meta"),
+                "before": translation["before"].hex(),
+                "old_sha256": translation["old_sha256"],
+                "new_sha256": translation["new_sha256"],
+            }
+        )
+    entries.append(
+        {
+            "path": item["path"],
+            "unit": item["unit"],
+            "register": True,
+            "status_before": snapshot.get("status"),
+            "meta_before": snapshot.get("meta"),
+            "before": item["before"].hex(),
+            "old_sha256": item["old_sha256"],
+            "new_sha256": item["new_sha256"],
+            "align_structure": item["align_structure"],
+        }
+    )
+    return entries
+
+
 def apply_align_rebuild(
     store: RunStore, plan: dict[str, Any], *, apply: bool = False
 ) -> dict[str, Any]:
@@ -300,7 +369,7 @@ def apply_align_rebuild(
     units = plan["units"]
     if not isinstance(units, list) or not units:
         raise ValueError("重建计划没有单元")
-    prepared = [_unit_plan(store, entry) for entry in units]
+    prepared = [_unit_plan(store, entry, rule_version=plan["rule_version"]) for entry in units]
     identity = _hash(json.dumps(plan, sort_keys=True, ensure_ascii=False).encode())
     journal_path = _journal_dir(store) / f"{identity}.json"
     if all(item["status"] == "already_applied" for item in prepared):
@@ -313,6 +382,9 @@ def apply_align_rebuild(
                 {
                     "unit": item["unit"],
                     "path": item["path"],
+                    "translation_path": (
+                        item["translation"]["path"] if item.get("translation") else None
+                    ),
                     "align_structure": item["align_structure"],
                     "old_sha256": item["old_sha256"],
                     "new_sha256": item["new_sha256"],
@@ -322,7 +394,7 @@ def apply_align_rebuild(
         }
     with store.run_lock():
         assert_no_pending_align(store)
-        prepared = [_unit_plan(store, entry) for entry in units]
+        prepared = [_unit_plan(store, entry, rule_version=plan["rule_version"]) for entry in units]
         snapshot_pub = store.load_publication()
         snapshots = {
             unit.id: {
@@ -332,31 +404,25 @@ def apply_align_rebuild(
             for unit in snapshot_pub.units
         }
         journal = {
-            "rule_version": RULE_VERSION,
+            "rule_version": plan["rule_version"],
             "plan_sha256": identity,
             "status": "pending",
-            "files": [
-                {
-                    "path": item["path"],
-                    "unit": item["unit"],
-                    "status_before": snapshots.get(item["unit"], {}).get("status"),
-                    "meta_before": snapshots.get(item["unit"], {}).get("meta"),
-                    "before": item["before"].hex(),
-                    "old_sha256": item["old_sha256"],
-                    "new_sha256": item["new_sha256"],
-                    "align_structure": item["align_structure"],
-                }
-                for item in prepared
-            ],
+            "files": [entry for item in prepared for entry in _file_entries(item, snapshots)],
         }
         _journal_dir(store).mkdir(parents=True, exist_ok=True)
         _persist(journal_path, journal)
+        payloads: dict[tuple[str, str], bytes] = {}
+        for item in prepared:
+            if item.get("translation") is not None:
+                translation = item["translation"]
+                payloads[(item["unit"], translation["path"])] = translation["after"]
+            payloads[(item["unit"], item["path"])] = item["after"]
         try:
-            for item in prepared:
-                path = store.dir / item["path"]
-                if _hash(path.read_bytes()) != item["old_sha256"]:
+            for entry in journal["files"]:
+                path = store.dir / entry["path"]
+                if _hash(path.read_bytes()) != entry["old_sha256"]:
                     raise ValueError("预检后文件发生变化，拒绝覆盖")
-                _replace(path, item["after"])
+                _replace(path, payloads[(entry["unit"], entry["path"])])
             for item in prepared:
                 unit = store.load_publication().unit(item["unit"])
                 if unit is None:

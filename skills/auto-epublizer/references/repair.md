@@ -1,4 +1,4 @@
-<!-- i18n: source=repair.zh.md sha256=336a94244625555bc810772b5147cdb4b8eed27a89da50a66588e8033c3b2782 -->
+<!-- i18n: source=repair.zh.md sha256=b18327db9a59809b11bde946162121f017e15c34b74c25b661d255e510852bdd -->
 > **English** | [中文](repair.zh.md)
 
 # Repair (semantic repair: parse defects / OCR correction / structural re-split)
@@ -141,7 +141,7 @@ auto-epublizer restructure      # validate + update publication.units (same id w
 | Change | Only entry point | Not allowed |
 |---|---|---|
 | Translated wording / note text (semantic) | `repair plan` → human verification → `repair apply --apply` (input-bound, grouped transaction) | Editing `translation/*.md`, `align/*.jsonl` or `notes.json` without registration |
-| Paragraph boundaries / block↔sentence layout | `align-propose` → agent approves rows block by block → `align-apply --apply` | Padding blank lines or rows to make `g0` pass |
+| Paragraph boundaries / block↔sentence layout (n:1 merge or 1:n split) | `align-propose` → agent approves rows block by block → `align-apply` rule `align-rebuild-2` with `translation_md` and `rows` | Padding blank lines or rows to make `g0` pass |
 | Unit structure (split/merge chapters) | `restructure` with `preprocessing/structure.csv` | Editing `publication.json.units` by hand |
 | State and digests | `import` / `g0` / `qa` / `meta` CLI only | Hand-editing `publication.json` state or `report.json` |
 | Derived layers (`structured/raw/`, `output/`, chunk caches) | Rebuild from upstream; regenerate after invalidation | Treating derived chunks as authoritative, or opening write access to arbitrary `preprocessing/` paths |

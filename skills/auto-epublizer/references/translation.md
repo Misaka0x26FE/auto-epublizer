@@ -1,4 +1,4 @@
-<!-- i18n: source=translation.zh.md sha256=29d9c74cf41cc57bfc143724311f9f93f994e3c7b02072fc038f88619aa90878 -->
+<!-- i18n: source=translation.zh.md sha256=4f81b1a9b170dee1799329039b8be1aecdb104566df357f4f9185334cca20b8e -->
 > **English** | [中文](translation.zh.md)
 
 # Translation (chunk translation + sentence alignment + terminology loop)
@@ -44,9 +44,10 @@ When both exist, `analysis/` takes priority; the pure-agent preprocessing path u
 ```
 
 - `seq` is the anchor for translation validation, fidelity review, QA location and resume, starting from 1 and consecutive.
-- Paragraph-level equal length: one source paragraph usually corresponds to one sentence
-  (or several); splits/merges are declared in `note`; `note` records splits/merges/
-  omissions/doubts (the prefix `corr:wrong→right` records source-erratum precedents).
+- Source and target paragraphs are independent: **n source blocks may map to one target
+  block (n:1)**, and **one source block may map to n target blocks (1:n)**. Splits/merges are
+  declared in `note`; `note` records splits/merges/omissions/doubts (the prefix
+  `corr:wrong→right` records source-erratum precedents).
 
 Empty align is allowed only when **both existing, nonempty** `structured/` and
 `translation/` documents contain only canonical ATX heading lines and blanks. Missing/empty
@@ -83,18 +84,23 @@ sentences changes the count, not the block identity.
 
 `auto-epublizer align-propose --workspace <dir> [--unit ch01]` prints JSON and writes no formal
 file: `mappings[]` carries `status` (`exact` / `merge` / `split` / `propose` / `unmatched`),
-`source_blocks`, `seq_range`, reused verified `rows`, `uncovered` source blocks and `issues`.
+`relation` (`1:1` / `n:1` / `1:n` / `n:m` / `unknown`), `source_blocks`, `seq_range`, reused
+verified `rows`, `uncovered` source blocks and `issues`. `relation_counts` summarizes the
+mapping directions, and `ignored_heading_rows` reports heading rows excluded from block
+mapping.
 
 - Correspondence comes from overlapping block and seq ranges, not cross-language text
   similarity; duplication, OCR gaps and heavy rewriting are never auto-accepted.
+- Heading rows remain available for source-fidelity checks but do not participate in paragraph
+  block identity; this prevents a heading row from making an entire unit look unmapped.
 - `propose` means no align row covers that target block: candidates only, no rows; sentence
   ownership after splitting is confirmed by the agent before align is written.
 - `offset_candidates` locates consecutive suspected offsets in units with equal source and target
   block counts. It reports both block ranges and the numeric evidence for manual review. Blocks
   with missing or tied evidence and known splits or merges supply no offset evidence. The list
   leaves proposal mappings and release decisions unchanged.
-- A proposal is not an applied result; writing goes through the explicit B4 transaction
-  (the `repair apply --apply` family).
+- A proposal is not an applied result; boundary writes go through the explicit B4 transaction
+  (`align-apply`, or the `repair apply --apply` family for semantic text edits).
 
 ### Explicit apply and recovery
 
@@ -103,12 +109,39 @@ auto-epublizer align-apply plan.json --workspace <dir>          # read-only prec
 auto-epublizer align-apply plan.json --workspace <dir> --apply  # explicit write
 ```
 
+Rule `align-rebuild-2` adds optional `translation_md` to a unit entry. With that field, the
+same transaction writes the revised Markdown and align together, so both n:1 merges and 1:n
+splits keep one baseline and one rollback boundary:
+
+```json
+{
+  "schema_version": "1",
+  "rule_version": "align-rebuild-2",
+  "source_sha256": "<registered source SHA-256>",
+  "units": [{
+    "unit": "ch01",
+    "translation_sha256": "<current translation SHA-256>",
+    "align_sha256": "<current align SHA-256>",
+    "translation_md": "# 第一章\n\n第一句。第二句。\n",
+    "rows": [
+      {"seq": 1, "src": "First sentence.", "tgt": "第一句。", "note": null},
+      {"seq": 2, "src": "Second sentence.", "tgt": "第二句。", "note": null}
+    ],
+    "approved": true
+  }]
+}
+```
+
+For 1:n, split the source excerpt and target text into consecutive rows at the approved
+boundary and provide the split Markdown in `translation_md`. Rule `align-rebuild-1` remains
+accepted and keeps its align-only behavior.
+
 The plan binds SHA-256 values for the source, `translation/` and `align/`; a failed precheck
 or a file changed after the precheck is rejected. Before writing, a journal persists the old
 bytes, statuses and unit meta; any failure restores both files and registrations. On success
 the baseline and import digests are re-registered, and `reviewed`/`built` fall back to
-`aligned`. `already_applied` means the current align bytes *and* baseline already equal the
-plan result, so retrying the same successful plan is idempotent.
+`aligned`. `already_applied` means the current align bytes, optional Markdown bytes and
+baseline already equal the plan result, so retrying the same successful plan is idempotent.
 
 - **Interruption and recovery**: while a `pending` / `rollback_incomplete` journal exists,
   ordinary commands (including `status`) stop with "存在未决重对齐事务"; use

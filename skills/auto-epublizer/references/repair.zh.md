@@ -113,7 +113,7 @@ auto-epublizer restructure      # 校验 + 更新 publication.units（同 id 未
 | 变更 | 唯一入口 | 不允许 |
 |---|---|---|
 | 译文字句/注释文本（语义修改） | `repair plan` → 人工核证 → `repair apply --apply`（绑定输入摘要、整组事务） | 手改 `translation/*.md`、`align/*.jsonl`、`notes.json` 后不登记 |
-| 段落边界/块↔句重排 | `align-propose` 生成提案 → agent 逐块批准 rows → `align-apply --apply` | 用空行/凑行数让 `g0` 通过 |
+| 段落边界/块↔句重排（n:1 合并或 1:n 拆分） | `align-propose` 生成提案 → agent 逐块批准 rows → `align-apply` 规则 `align-rebuild-2`，同时提供 `translation_md` 与 `rows` | 用空行/凑行数让 `g0` 通过 |
 | 单元结构（切章/合章） | `restructure` 登记 `preprocessing/structure.csv` | 手改 `publication.json.units` |
 | 状态与摘要 | `import` / `g0` / `qa` / `meta` 等 CLI | 手改 `publication.json` 状态或 `report.json` |
 | 派生层（`structured/raw/`、`output/`、chunk 缓存） | 由上游重建；旧件失效后重新生成 | 直接把派生 chunk 当权威件修改，或为任意 `preprocessing/` 路径开写权限 |
