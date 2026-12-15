@@ -113,11 +113,17 @@ def probe_cover_fonts(config: Config) -> Capability:
             name="cover-fonts",
             available=False,
             impact="cover 命令无法生成封面（缺中文字体）",
-            hint="apt-get install fonts-noto-cjk，或在配置 cover.font_serif 指定 .otf/.ttf",
+            hint="apt-get install fonts-noto-cjk，或在配置 cover.font_serif 指定包含 SC 字面的 .otf/.ttf/.ttc",
             detail=str(exc),
         )
+    face = fonts.cjk_face
+    face_detail = (
+        f" face={face.index if face and face.index is not None else '-'} family={face.family}"
+        if face
+        else ""
+    )
     detail = (
-        f"cjk={fonts.cjk.name} latin={fonts.latin.name if fonts.latin else '缺失'} "
+        f"cjk={fonts.cjk.name}{face_detail} latin={fonts.latin.name if fonts.latin else '缺失'} "
         f"script={fonts.script.name if fonts.script else '缺失'}"
     )
     if fonts.missing:

@@ -76,7 +76,12 @@ def _generated_cover_fixture(tmp_path: Path, data: bytes = b"cover-bytes"):
     record_dir.mkdir()
     (record_dir / "cover-generated.json").write_text(
         json.dumps(
-            {"file": rel, "sha256": hashlib.sha256(data).hexdigest(), "design_digest": "design"}
+            {
+                "file": rel,
+                "sha256": hashlib.sha256(data).hexdigest(),
+                "design_digest": "design",
+                "font_contract": cover_mod.FONT_CONTRACT_VERSION,
+            }
         ),
         encoding="utf-8",
     )

@@ -464,3 +464,24 @@ def test_cover_record_reports_physical_pixels_and_translator_credit(tmp_path: Pa
     # A5 @300dpi ≈ 1748×2480；渲染器按页宽取整，允许 ±2px，仍不是固定 1600×2400。
     assert abs(width - 1748) <= 2 and abs(height - 2480) <= 2
     assert "OpenCode 译" in record["text"]["credits"]
+    assert record["font_contract"] == cv.FONT_CONTRACT_VERSION
+    assert "SC" in record["fonts"]["cjk_family"]
+
+
+def test_legacy_cover_record_without_font_contract_is_redrawn(tmp_path: Path) -> None:
+    """旧记录可能来自 TTC 默认 JP 字面；构建期必须升级重绘，而非原样复用。"""
+    store = _workspace(tmp_path)
+    orch.set_meta(store, title="重构意义世界")
+    orch.generate_cover(store)
+    record_path = store.dir / cv.RECORD_FILE
+    legacy = json.loads(record_path.read_text(encoding="utf-8"))
+    legacy.pop("font_contract", None)
+    record_path.write_text(json.dumps(legacy, ensure_ascii=False), encoding="utf-8")
+
+    orch.build(store)
+
+    upgraded = json.loads(record_path.read_text(encoding="utf-8"))
+    assert upgraded["font_contract"] == cv.FONT_CONTRACT_VERSION
+    events = (store.dir / "events.jsonl").read_text(encoding="utf-8")
+    assert "cover_regenerated" in events
+    assert "font_contract" in events
