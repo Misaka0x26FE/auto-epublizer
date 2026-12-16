@@ -40,8 +40,8 @@ translation/
 ```
 
 - `seq` 是翻译验证、保真审校、QA 定位及断点续跑的锚点，从 1 起连续。
-- 段级等长：一个源段通常对应一句（或多句）；拆句/并句在 `note` 声明；
-  `note` 记录拆/并句/漏译/存疑（前缀 `corr:wrong→right` 记源文勘误先例）。
+- 源段与译段各自独立：**n 个源块可对应 1 个译块（n:1）**，**1 个源块也可对应 n 个译块（1:n）**。
+  拆句/并句在 `note` 声明；`note` 记录拆/并句/漏译/存疑（前缀 `corr:wrong→right` 记源文勘误先例）。
 
 空 align 仅在现有、非空的 `structured/` 与 `translation/` 文档**双方都只有规范 ATX 标题行和空行**时允许；缺失/空源文、标题后无空行紧接正文或译文多出正文均不适用。import 与 G0/QA 共用此判定，`heading` 逐层守恒仍须通过。
 
@@ -66,15 +66,18 @@ translation/
 
 `auto-epublizer align-propose --workspace <dir> [--unit ch01]` 输出 JSON 且不写任何正式文件：
 `mappings[]` 给出 `status`（`exact` / `merge` / `split` / `propose` / `unmatched`）、
-`source_blocks`、`seq_range`、复用的已核验 `rows`、`uncovered` 源块和 `issues`。
+`relation`（`1:1` / `n:1` / `1:n` / `n:m` / `unknown`）、`source_blocks`、`seq_range`、
+复用的已核验 `rows`、`uncovered` 源块和 `issues`。`relation_counts` 汇总映射方向，
+`ignored_heading_rows` 记录块映射时排除的标题行数。
 
 - 对应关系由块与 seq 区间重叠建立，不做跨语言字面相似判断；重复句、OCR 缺行、大幅改写
   不会被自动认可。
+- 标题行仍可用于源保真检查，但不参与段落块身份推导；这样标题行不会把整个单元误判为未映射。
 - `propose` 表示该译文块没有 align 行覆盖：只列候选，不出行；拆句源归属由 agent 核证后
   再写 align。
 - `offset_candidates` 定位等量源译块的连续可疑偏移。它用邻近块的数字证据给出源译区间，
   供逐块核证。缺少数字、同分或已识别为拆合的块不提供偏移证据。候选不改变提案与放行判定。
-- 提案不是应用结果；写入必须走 B4 的显式事务（`repair apply --apply` 同族入口）。
+- 提案不是应用结果；边界写入走 B4 显式事务（`align-apply`），语义改文走 `repair apply --apply`。
 
 ### 显式应用与恢复
 
@@ -83,10 +86,36 @@ auto-epublizer align-apply plan.json --workspace <dir>          # 默认只读�
 auto-epublizer align-apply plan.json --workspace <dir> --apply  # 明确写入
 ```
 
+规则 `align-rebuild-2` 在单元项中增加可选字段 `translation_md`。提供该字段时，同一事务
+同时写译文 Markdown 与 align，使 n:1 合并和 1:n 拆分共用一套基线与回滚边界：
+
+```json
+{
+  "schema_version": "1",
+  "rule_version": "align-rebuild-2",
+  "source_sha256": "<已登记源件 SHA-256>",
+  "units": [{
+    "unit": "ch01",
+    "translation_sha256": "<当前译文 SHA-256>",
+    "align_sha256": "<当前对照表 SHA-256>",
+    "translation_md": "# 第一章\n\n第一句。第二句。\n",
+    "rows": [
+      {"seq": 1, "src": "First sentence.", "tgt": "第一句。", "note": null},
+      {"seq": 2, "src": "Second sentence.", "tgt": "第二句。", "note": null}
+    ],
+    "approved": true
+  }]
+}
+```
+
+1:n 拆分时，在已批准的边界把源文摘录与译文切成连续行，并在 `translation_md` 提供拆分后的
+Markdown。旧规则 `align-rebuild-1` 继续接受，保持只写 align 的行为。
+
 计划绑定源件、`translation/`、`align/` 的 SHA-256；预检不通过或预检后文件变化即拒绝。
 写入前先落含旧字节、旧状态与旧 meta 的事务日志，任一失败整组恢复文件与登记；成功后
 重新登记 `meta.align_structure` 与导入摘要，并把 `reviewed`/`built` 回退到 `aligned`。
-`already_applied` 按「当前对照表字节与基线都已等于计划结果」判定，原计划成功后重试幂等。
+`already_applied` 按「当前对照表字节、可选 Markdown 字节与基线都已等于计划结果」判定，
+原计划成功后重试幂等。
 
 - **中断与恢复**：存在 `pending`/`rollback_incomplete` 日志时，普通命令（含 `status`）
   报“存在未决重对齐事务”并停止写操作；`align-apply --recover`（或 `repair recover`）

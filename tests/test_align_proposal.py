@@ -73,6 +73,43 @@ def test_uncovered_source_tail_is_reported() -> None:
     assert [item["source_block"] for item in result["uncovered"]] == [2]
 
 
+def test_heading_rows_are_ignored_for_block_mapping() -> None:
+    result = propose_alignment(
+        "# 一\n\n甲乙。\n\n丙丁。",
+        "# 一\n\n甲译。丙译。",
+        [
+            {"seq": 1, "src": "# 一", "tgt": "# 一", "note": None},
+            {"seq": 2, "src": "甲乙。", "tgt": "甲译。", "note": None},
+            {"seq": 3, "src": "丙丁。", "tgt": "丙译。", "note": None},
+        ],
+    )
+    assert result["ignored_heading_rows"] == 1
+    assert result["issues"] == []
+    assert [m["status"] for m in result["mappings"]] == ["merge"]
+    assert result["mappings"][0]["relation"] == "n:1"
+    assert result["relation_counts"] == {"n:1": 1}
+
+
+def test_split_mapping_reports_one_to_many_relation() -> None:
+    result = propose_alignment(
+        "# 一\n\n甲乙。丙丁。",
+        "# 一\n\n甲译。\n\n丙译。",
+        _rows(("甲乙。", "甲译。"), ("丙丁。", "丙译。")),
+    )
+    assert [m["relation"] for m in result["mappings"]] == ["1:n", "1:n"]
+    assert result["relation_counts"] == {"1:n": 2}
+
+
+def test_hash_without_space_remains_a_body_row() -> None:
+    result = propose_alignment(
+        "#Г.ГШ残字",
+        "（残字）",
+        _rows(("#Г.ГШ残字", "（残字）")),
+    )
+    assert result["ignored_heading_rows"] == 0
+    assert result["mappings"][0]["status"] == "exact"
+
+
 def test_equal_size_shift_is_located_even_when_align_repeats_wrong_pairing() -> None:
     source = [f"In {year} there were {year - 1800} entries." for year in range(1910, 1915)]
     target = [f"{year}年有{year - 1800}项。" for year in [1910, 1912, 1913, 1914, 1911]]

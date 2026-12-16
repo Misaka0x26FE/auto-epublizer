@@ -11,10 +11,12 @@
 1. 用 :func:`auto_translator.review.blocks.block_spans` 分别把 translation md 的块映射到
    align 的 ``tgt`` 句区间、把 structured md 的块映射到 ``src`` 句区间；
 2. 译文块与源文块的 seq 区间重叠 → 一对一是 ``exact``，一对多是 ``merge``，
-   多对一是 ``split``；
+   多对一是 ``split``；``relation`` 明确给出 ``1:1`` / ``n:1`` / ``1:n`` / ``n:m``；
 3. 没有任何 align 行覆盖的译文块 → ``propose``：只按剩余源文顺序给出**未核验**候选，
    不出行、不消耗源文；
-4. 源文侧仍未被覆盖的块进 ``uncovered``。
+4. 源文侧仍未被覆盖的块进 ``uncovered``；
+5. 标题行保留在输入中用于源保真检查，但不参与正文块映射，数量记入
+   ``ignored_heading_rows``。
 
 低置信映射明确标为待核证，重复句/OCR 缺行/大幅改写不会被自动认可；``rows`` 只复制
 现有已核 verify 行，拆句源归属留给 agent。
@@ -34,6 +36,7 @@ from ..review.fidelity import content_blocks
 
 _NUMBER = re.compile(r"(?<![0-9A-Za-z])[0-9]{1,4}(?![0-9A-Za-z])")
 _LINK_OR_REF = re.compile(r"https?://\S+|\[[^\]\n]*\](?:\([^\n)]*\))?")
+_ATX_HEADING = re.compile(r"^#{1,6}[ \t]+\S")
 
 
 def _numeric_anchors(block: str) -> Counter[str]:
@@ -108,13 +111,21 @@ def _overlap(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
     return int(a["seq_start"]) <= int(b["seq_end"]) and int(b["seq_start"]) <= int(a["seq_end"])
 
 
+def _is_heading_row(row: Mapping[str, Any]) -> bool:
+    return any(
+        _ATX_HEADING.match(str(row.get(side) or "").lstrip()) is not None for side in ("src", "tgt")
+    )
+
+
 def propose_alignment(
     structured_md: str,
     translation_md: str,
     rows: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """按块/句区间对应提出重建方案；不写文件、不修改输入。"""
-    rows = [dict(row) for row in rows]
+    all_rows = [dict(row) for row in rows]
+    heading_rows = [row for row in all_rows if _is_heading_row(row)]
+    rows = [row for row in all_rows if not _is_heading_row(row)]
     tgt_spans, tgt_issues = _side_spans(translation_md, rows, "tgt")
     src_spans, src_issues = _side_spans(structured_md, rows, "src")
     src_blocks = content_blocks(structured_md)
@@ -192,6 +203,27 @@ def propose_alignment(
                 if mapping["target_block"] == tgt_span["block"]:
                     mapping["status"] = "split"
 
+    source_use = Counter(
+        source_block
+        for mapping in mappings
+        if mapping["status"] not in {"propose", "unmatched"}
+        for source_block in mapping["source_blocks"]
+    )
+    for mapping in mappings:
+        if mapping["status"] in {"propose", "unmatched"}:
+            mapping["relation"] = "unknown"
+            continue
+        source_blocks = set(mapping["source_blocks"])
+        shared = any(source_use[source_block] > 1 for source_block in source_blocks)
+        if len(source_blocks) > 1 and shared:
+            mapping["relation"] = "n:m"
+        elif len(source_blocks) > 1:
+            mapping["relation"] = "n:1"
+        elif shared:
+            mapping["relation"] = "1:n"
+        else:
+            mapping["relation"] = "1:1"
+
     uncovered = [
         {
             "source_block": index,
@@ -210,7 +242,9 @@ def propose_alignment(
         "writes": False,
         "source_blocks": len(src_blocks),
         "target_blocks": len(tgt_blocks),
+        "ignored_heading_rows": len(heading_rows),
         "mappings": mappings,
+        "relation_counts": dict(Counter(mapping["relation"] for mapping in mappings)),
         "uncovered": uncovered,
         "issues": issues,
         "offset_candidates": _offset_candidates(

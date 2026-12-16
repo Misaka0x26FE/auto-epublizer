@@ -83,6 +83,20 @@ def test_fenced_code_block_is_its_own_kind() -> None:
     assert [s["kind"] for s in spans] == ["code", "text"]
 
 
+def test_heading_rows_do_not_participate_in_block_spans() -> None:
+    from auto_translator.review.g0 import align_block_spans
+
+    md = "# 一\n\n甲译。\n\n丙译。"
+    rows = [
+        {"seq": 1, "src": "# 一", "tgt": "# 一", "note": None},
+        {"seq": 2, "src": "甲乙。", "tgt": "甲译。", "note": None},
+        {"seq": 3, "src": "丙丁。", "tgt": "丙译。", "note": None},
+    ]
+    spans, issues = align_block_spans(md, rows, title="一")
+    assert issues == []
+    assert [(s["seq_start"], s["seq_end"]) for s in spans] == [(2, 2), (3, 3)]
+
+
 def test_structure_status_uses_registered_baseline() -> None:
     from auto_translator.review.g0 import align_structure_status
 

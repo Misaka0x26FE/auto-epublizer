@@ -46,6 +46,7 @@ from .models import G0Flag  # 数据模型归 models（C 组：消除 g0↔fidel
 
 # 插入元素标记，如 {fig:NNN}、{table:NNN}
 _MARKER_RE = re.compile(r"\{\w+:\d+\}")
+_ATX_HEADING_ROW = re.compile(r"^#{1,6}[ \t]+\S")
 
 # 近似脚注注码：**句末**标点后紧跟 1~3 位数字（排除小数如 3.14）。
 # 只认句末标点（. ! ? … 。 ！ ？）；引证里的冒号/分号/逗号（如 1992:110、「；1 公顷」）
@@ -455,6 +456,14 @@ def _align_compare_input(
                 ):
                     ordered.pop(idx)
                     break
+    ordered = [
+        row
+        for row in ordered
+        if not any(
+            _ATX_HEADING_ROW.match(str(row.get(side) or "").lstrip()) is not None
+            for side in ("src", "tgt")
+        )
+    ]
     align_has_defs = any(_FN_DEF_PREFIX.match(str(r.get("tgt") or "").lstrip()) for r in ordered)
     return (md_text if align_has_defs else _strip_def_blocks(md_text)), ordered
 

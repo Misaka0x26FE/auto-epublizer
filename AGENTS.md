@@ -1,4 +1,4 @@
-<!-- i18n: source=AGENTS.zh.md sha256=533526cd7daeb72ada8cb1b26ba6a46fee1a503d32cf738886b03d77a1007a9d -->
+<!-- i18n: source=AGENTS.zh.md sha256=3a35c7b7ca208b6f72ff9e32dda3d3a389274693cacc591f53ea2abfb548e512 -->
 > **English** | [中文](AGENTS.zh.md)
 
 # auto-epublizer repository guide (for coding agents developing/maintaining this project)
@@ -161,8 +161,8 @@ auto-epublizer import [--unit <id>] [--terms preprocessing/terms.csv] [--reviewe
                                  # blocking validation on reviewed/built units (post-delivery
                                  # revision re-registration; pass keeps state, failure rolls back to aligned)
 auto-epublizer g0                # validate after translation/import (verify terminology individually; reasoned per-unit exemptions are advisory)
-auto-epublizer align-propose --workspace .           # read-only realignment proposal: block→contiguous seq map, ambiguity, uncovered
-auto-epublizer align-apply plan.json [--apply]       # preflight by default; --apply writes md/align transactionally, rolling back the whole group on failure
+auto-epublizer align-propose --workspace .           # read-only realignment proposal: 1:1/n:1/1:n relations, heading-row normalization, ambiguity, uncovered
+auto-epublizer align-apply plan.json [--apply]       # preflight by default; rule align-rebuild-2 writes translation md + align transactionally (n:1 and 1:n), rolling back the whole group on failure
 auto-epublizer hygiene --workspace .                 # read-only typographic hygiene scan (whitespace/punctuation/mixed script), writes=false
 auto-epublizer hygiene --review --workspace .         # add deduplicated per-key disposition entries and summary
 
