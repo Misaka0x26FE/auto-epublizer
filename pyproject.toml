@@ -15,6 +15,7 @@ dependencies = [
     "lxml>=5.0",
     "pymupdf>=1.24",
     "markdown-it-py>=4.0,<5",
+    "fonttools>=4.50",
 ]
 
 [project.optional-dependencies]

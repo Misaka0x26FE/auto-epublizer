@@ -54,6 +54,8 @@ import pymupdf
 
 from auto_common.workspace import RunStore
 
+from .font_faces import FontFace, FontFaceError, font_buffer, font_name_matches, inspect_font
+
 #: 设计稿（agent 手写，可选）：副书名/原文名/署名行/配色等元数据装不下的内容。
 SPEC_FILE = "preprocessing/cover-spec.json"
 #: 生成封面登记（CLI 写）：文件 + 摘要 + 设计摘要，用于构建期同步与过期判定。
@@ -63,6 +65,8 @@ GENERATED_STEM = "structured/raw/media/cover-generated"
 #: 输出格式：PNG（版式色块锐利）或 JPEG（纸纹照片感、体积小；hanze-academic 默认）。
 FORMATS: tuple[str, ...] = ("png", "jpeg")
 JPEG_QUALITY = 92
+#: 生成封面登记中的字体契约版本；旧记录升级时重绘，避免继续复用 JP 字面成品。
+FONT_CONTRACT_VERSION = 2
 
 
 def generated_rel(fmt: str = "png") -> str:
@@ -151,13 +155,9 @@ SCRIPT_FONTS = (
     "LXGWWenKai-Regular",
 )
 CJK_FONTS = (
-    "NotoSerifCJK-Regular",
     "NotoSerifCJKsc-Regular",
-    "SourceHanSerifSC-Regular",
-    "SourceHanSerif-Regular",
-    "Songti",
-    "STSong",
-    "simsun",
+    "NotoSerifSC",
+    "NotoSerifCJK-Regular",
 )
 LATIN_FONTS = (
     "NimbusRoman-Regular",
@@ -190,10 +190,13 @@ class Fonts:
     script: Path | None
     latin_italic: Path | None = None
     missing: tuple[str, ...] = ()
+    cjk_face: FontFace | None = None
 
     def describe(self) -> dict[str, Any]:
         return {
             "cjk": self.cjk.name,
+            "cjk_face_index": self.cjk_face.index if self.cjk_face else None,
+            "cjk_family": self.cjk_face.family if self.cjk_face else None,
             "latin": self.latin.name if self.latin else None,
             "italic": self.latin_italic.name if self.latin_italic else None,
             "script": self.script.name if self.script else None,
@@ -305,7 +308,7 @@ def _match_by_name(files: Sequence[Path], needles: Sequence[str]) -> Path | None
     ranked: list[tuple[int, int, Path]] = []
     for path in files:
         stem = path.stem.lower()
-        # 变体（Bold/Italic）与「SC/JP/KR 语言面」都不适合做正文基准
+        # 变体（Bold/Italic）不做正文基准；TTC 的语言面由 inspect_font 按 SC 选择
         if any(bad in stem for bad in ("bold", "italic", "oblique", "heavy", "black")):
             continue
         for rank, needle in enumerate(needles):
@@ -374,14 +377,16 @@ def find_fonts(*, cjk: str = "", latin: str = "", script: str = "") -> Fonts:
                 return match
         return None
 
-    cjk_path = _pick(
-        cjk, CJK_FONTS, ("Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "SimSun")
-    )
+    cjk_path = _pick(cjk, CJK_FONTS, ("Noto Serif CJK SC",))
     if cjk_path is None:
         raise CoverError(
-            "找不到中文字体（思源宋体/Noto Serif CJK）；"
-            "安装 fonts-noto-cjk 或在配置 cover.font_serif 指定 .otf/.ttf"
+            "找不到 Noto Serif CJK SC 中文字体；"
+            "安装 fonts-noto-cjk 或在配置 cover.font_serif 指定包含 SC 字面的 .otf/.ttf/.ttc"
         )
+    try:
+        cjk_face = inspect_font(cjk_path, locale="SC")
+    except FontFaceError as exc:
+        raise CoverError(str(exc)) from None
     latin_path = _pick(latin, LATIN_FONTS, ("Nimbus Roman", "Times New Roman", "Liberation Serif"))
     if latin_path is None:
         missing.append("latin")
@@ -396,6 +401,7 @@ def find_fonts(*, cjk: str = "", latin: str = "", script: str = "") -> Fonts:
         script=script_path,
         latin_italic=_italic_sibling(latin_path),
         missing=tuple(missing),
+        cjk_face=cjk_face,
     )
 
 
@@ -649,12 +655,21 @@ class _Measurer:
     """按字符脚本选字体并量宽（同一次渲染内缓存 Font 对象）。"""
 
     def __init__(self, fonts: Fonts) -> None:
-        self._cjk = pymupdf.Font(fontfile=str(fonts.cjk))
-        self._latin = pymupdf.Font(fontfile=str(fonts.latin)) if fonts.latin else self._cjk
-        self._italic = (
-            pymupdf.Font(fontfile=str(fonts.latin_italic)) if fonts.latin_italic else self._latin
-        )
-        self._script = pymupdf.Font(fontfile=str(fonts.script)) if fonts.script else self._cjk
+        self._cjk = self._load(fonts.cjk, locale="SC")
+        if fonts.cjk_face and not font_name_matches(self._cjk.name, fonts.cjk_face.family):
+            raise CoverError(
+                f"中文字体实际加载为 {self._cjk.name}，与所选 {fonts.cjk_face.family} 不一致"
+            )
+        self._latin = self._load(fonts.latin) if fonts.latin else self._cjk
+        self._italic = self._load(fonts.latin_italic) if fonts.latin_italic else self._latin
+        self._script = self._load(fonts.script) if fonts.script else self._cjk
+
+    @staticmethod
+    def _load(path: Path, *, locale: str = "") -> pymupdf.Font:
+        buffer = font_buffer(path, locale=locale)
+        if buffer is not None:
+            return pymupdf.Font(fontbuffer=buffer)
+        return pymupdf.Font(fontfile=str(path))
 
     @property
     def cjk(self) -> pymupdf.Font:
@@ -1138,6 +1153,7 @@ def generate(
         "export": record_export,
         "sha256": _digest(data),
         "design_digest": spec.digest(),
+        "font_contract": FONT_CONTRACT_VERSION,
         "overrides": one_shot,
         "fonts": fonts.describe(),
         "text": {
@@ -1201,6 +1217,14 @@ def verify_generated_cover(
     if record is None:
         return []
     findings: list[dict[str, Any]] = []
+    if record.get("font_contract") != FONT_CONTRACT_VERSION:
+        findings.append(
+            {
+                "level": "error",
+                "code": "E_COVER_FONT_STALE",
+                "message": "生成封面登记使用旧字体契约，须重绘以确认 CJK SC 字面",
+            }
+        )
     rel = str(record.get("file") or "")
     path = store.dir / rel if rel else None
     expected = str(record.get("sha256") or "")
@@ -1322,9 +1346,14 @@ def sync_for_build(store: RunStore, pub: Any, cfg: Any) -> dict[str, Any] | None
         spec_file=read_spec_file(store),
         overrides=stored if isinstance(stored, dict) else {},
     )
-    if record.get("design_digest") != spec.digest():
+    font_stale = record.get("font_contract") != FONT_CONTRACT_VERSION
+    if font_stale or record.get("design_digest") != spec.digest():
         if not cfg.cover.auto_sync:
-            store.log_event("cover_generated_stale", file=rel)
+            store.log_event(
+                "cover_generated_stale",
+                file=rel,
+                reason="font_contract" if font_stale else "design",
+            )
             return None
         refreshed = generate(
             store,
@@ -1336,7 +1365,12 @@ def sync_for_build(store: RunStore, pub: Any, cfg: Any) -> dict[str, Any] | None
         )
         rel = refreshed["file"]
         data = (store.dir / rel).read_bytes()
-        store.log_event("cover_regenerated", file=rel, design=refreshed["design_digest"][:12])
+        store.log_event(
+            "cover_regenerated",
+            file=rel,
+            design=refreshed["design_digest"][:12],
+            reason="font_contract" if font_stale else "design",
+        )
     elif record.get("sha256") != _digest(data):
         store.log_event("cover_generated_tampered", file=rel)
     return {"epub_path": f"media/{Path(rel).name}", "data": data}

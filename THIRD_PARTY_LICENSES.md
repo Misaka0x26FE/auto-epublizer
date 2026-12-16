@@ -15,6 +15,7 @@
 | lxml | XML 处理 | BSD-3-Clause |
 | pymupdf | PDF 文字层抽取 | AGPL-3.0（兼容，可同许可引入） |
 | markdown-it-py | 通用 Markdown token 解析（出版扩展仍自实现） | MIT |
+| fonttools | 读取字体名称表并从 TTC/OTC 提取 SC 字面 | MIT |
 
 ## 可选依赖（[ocr] extra）
 
