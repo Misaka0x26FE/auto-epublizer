@@ -213,6 +213,23 @@ def _table_blocks(lines: list[tuple[int, str]]) -> list[list[tuple[int, str]]]:
     return blocks
 
 
+def _referenced_page_numbers(store: RunStore) -> set[int]:
+    """返回 structured/translation 中仍被引用的源页号。
+
+    纯图片 raw 页只是证据层；若其内容已重建为文字/表格且不再被成品引用，
+    就不应继续作为未处置候选阻断放行。
+    """
+    pages: set[int] = set()
+    for layer in ("structured", "translation"):
+        for _rel, path in _markdown_files(store, layer):
+            markdown = path.read_text(encoding="utf-8", errors="replace")
+            for match in _IMAGE.finditer(markdown):
+                page = re.search(r"p(\d+)-(?:page|img\d+)\.png$", match.group(2))
+                if page:
+                    pages.add(int(page.group(1)))
+    return pages
+
+
 def _scan_raw(store: RunStore, matched: dict[str, set[str]]) -> list[dict[str, Any]]:
     candidates: list[dict[str, Any]] = []
     translation_present = any(
@@ -331,6 +348,7 @@ def audit_completeness(store: RunStore) -> dict[str, Any]:
     scan = scan_completeness(store)
     candidates = scan["candidates"]
     by_id = {item["id"]: item for item in candidates}
+    referenced_pages = _referenced_page_numbers(store)
     findings: list[dict[str, Any]] = []
     manifest, manifest_findings = _read_manifest(store)
     findings.extend(manifest_findings)
@@ -488,6 +506,10 @@ def audit_completeness(store: RunStore) -> dict[str, Any]:
             )
             continue
         if disposition == "fixed":
+            if current["kind"] == "image_only_page" and current.get("page") not in referenced_pages:
+                disposed.add(item_id)
+                fixed += 1
+                continue
             findings.append(
                 {
                     "level": "error",

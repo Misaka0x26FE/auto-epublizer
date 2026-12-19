@@ -88,6 +88,44 @@ def test_scan_finds_placeholder_image_and_image_only_raw_page(tmp_path: Path) ->
     }
 
 
+def test_raw_image_page_can_be_fixed_after_content_is_rebuilt(tmp_path: Path) -> None:
+    store, _unit, path = _workspace(
+        tmp_path,
+        "# Chapter\n\n![原书插图，第 1 页](raw/media/p001-page.png)\n",
+    )
+    _raw_page(
+        store,
+        1,
+        [
+            {
+                "type": "image",
+                "text": "![p001-page](raw/media/p001-page.png)",
+                "bbox": [0, 0, 10, 10],
+            }
+        ],
+    )
+    candidate = next(
+        c for c in scan_completeness(store)["candidates"] if c["kind"] == "image_only_page"
+    )
+    path.write_text(
+        "# Chapter\n\nTable 1. Rebuilt synthetic table\n\n| A | B |\n|---|---|\n| 1 | 2 |\n",
+        encoding="utf-8",
+    )
+    _manifest(
+        store,
+        [
+            {
+                "id": candidate["id"],
+                "disposition": "fixed",
+                "evidence": [str(path.relative_to(store.dir))],
+            }
+        ],
+    )
+    result = audit_completeness(store)
+    assert result["ok"] is True, result["findings"]
+    assert result["counts"]["fixed"] == 1
+
+
 def test_scan_finds_unmatched_numbered_table_and_caption_without_table(tmp_path: Path) -> None:
     store, _unit, _path = _workspace(
         tmp_path,
