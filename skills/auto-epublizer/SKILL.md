@@ -7,7 +7,7 @@ metadata:
   suite: auto-epublizer
   workspace_model: publication.json
 ---
-<!-- i18n: source=SKILL.zh.md sha256=d2ec13f2c21bf50a5127698903b3f0c622db9cf7730769b9dc8b0cbc5552812f -->
+<!-- i18n: source=SKILL.zh.md sha256=bf4e6d8b86cf9066c0c4e3969c456b634593a83921fa63e57aef6acc0ed26b2d -->
 > **English** | [中文](SKILL.zh.md)
 
 # auto-epublizer
@@ -70,7 +70,7 @@ work-root rather than accidentally calling a global namesake. Read only the curr
 |---|---|
 | First use / safe reuse (mandatory before version/doctor) | `references/work-root.md` |
 | Fresh task / state routing / multi-stage request / command overview / old-batch archiving (`archive` preview, `--apply`, `--recover`) | `references/workflow.md` |
-| `status/build/qa/ledger/import/g0 --json`, error fields and exit codes | `references/workflow.md` |
+| `status/build/qa/completeness/ledger/import/g0 --json`, error fields and exit codes | `references/workflow.md` |
 | Print PDF covers/plates/wide tables, TOC absolute pages/`build --toc-page`, per-book `output.css`, publication metadata, `pdf --strict --json`, `pdf-verify` | `references/build.md` |
 | Notes evidence inventory, page-number policy, work-root dry-run/ignore reasons | `references/workflow.md`, `references/preprocessing.md`, `references/work-root.md` |
 | Weak-model path: machine next-task pointer (`status --json`) + atomic task cards | `references/taskcards/` |
@@ -89,7 +89,7 @@ work-root rather than accidentally calling a global namesake. Read only the curr
 | Legacy note-reference locations (`evidence notes --unit`) and EPUB table cell comparison (`evidence table`) | `references/workflow.md` |
 | EPUB packaging, code/raw HTML, SVG/media identity, software fingerprint, production credits and nav/NCX entry | `references/build.md` |
 | Books without a source cover: generated covers (`quarto` 界栏 / `hanze-academic` 汉译学术本), `cover-spec.json` design sheet, palettes/trim sizes/formats, font fallback, source cover wins | `references/cover.md` |
-| epubcheck + unpack audit, source/page/note/index coverage, media color, viewport render, PDF/cover freshness, independent body/note reconciliation | `references/qa.md` |
+| epubcheck + unpack audit, source/page/note/index/table-image completeness coverage, media color, viewport render, PDF/cover freshness, independent body/note reconciliation | `references/qa.md` |
 | Genre profile (novel/academic/paper/poetry/newspaper) application | `references/style.md` |
 | Complete release-conditions set / error-code quick reference / troubleshooting interpretation | `references/invariants.md` |
 | Publishing/distributing the product (GitHub release / private distribution), rights and privacy | `references/publishing.md` |

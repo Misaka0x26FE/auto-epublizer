@@ -1,4 +1,4 @@
-<!-- i18n: source=invariants.zh.md sha256=e88b09537b0c941735a64d6a40b497f9e4066d17e34c85485692a7e4fc4729fe -->
+<!-- i18n: source=invariants.zh.md sha256=e8b7a90ec9874e4e29ac5bf23363f43f6f92699b1fb30a9f934c505cdda00d11 -->
 > **English** | [中文](invariants.zh.md)
 
 # Invariants quick-reference card (invariants)
@@ -32,13 +32,14 @@
 | `g0_structure_open == 0` (**blocking** align/marker/footnote/heading/table/fidelity violations) | `structure_open` |
 | `notes_ok` (books with notes: product note gate has no findings; zero-to-zero for none) | `notes_open` |
 | `catalog_unresolved_open == 0` (unresolved source-inventory items; only checked when catalog.csv exists) | `catalog_open` |
+| `completeness.ok == true` and `completeness.counts.open == 0` (all source-table/image-placeholder/image-only/empty-cell candidates disposed) | `completeness_open` |
 | `audit.ok` (G4 unpack audit zero error) | `audit_failed` |
 | `prov_ok` (coverage≈1.0 or null, units_missing/media_lost/inserts_missing_files/toc_flat, no error-level findings) | `provenance_incomplete` |
 | `epubcheck.ran == true` (missing jar or no execution = unverified, no release) | `epubcheck_not_run` |
 | `epubcheck.returncode == 0` and `epubcheck.errors == 0` (actual process success, no errors) | `epubcheck_errors` |
 
 reason determination priority = top to bottom of the table above (first g0 hard defects →
-conflict → structure → notes → review → audit → provenance → epubcheck).
+conflict → structure → notes → review → catalog → completeness → audit → provenance → epubcheck).
 
 **Report freshness (B2)**: `report.json` records the `artifacts_digest` taken at generation
 time (source hash + each unit's structured/translation/align + note files + latest review
@@ -130,6 +131,9 @@ marker moves to an adjacent line does not false-report; loss always reports.
 | E_SOURCE_PARTITION_UNRESOLVED / E_SOURCE_PARTITION_UNKNOWN | E | source lines have no destination or partition evidence is unknown → restore structured text or record reasoned catalog rows |
 | W_SOURCE_BLOCK_UNMATCHED / W_SOURCE_DUPLICATE_PAGE / W_OCR_SUSPECT | W | source-block/duplicate-page/OCR-character candidates → verify against source pages |
 | E_SOURCE_NOTES_UNREGISTERED / E_NOTE_CANDIDATES_MISSING / E_NOTE_CANDIDATES_INCOMPLETE / E_NOTE_CANDIDATES_UNDISPOSED | E | source notes unregistered or candidate inventory missing/incomplete/undisposed → rerun notes candidates and bind |
+| E_COMPLETENESS_MANIFEST_MISSING / E_COMPLETENESS_MANIFEST_INVALID / E_COMPLETENESS_OPEN | E | source-completeness candidates lack a manifest, the manifest is invalid, or candidates remain open → run completeness and repair or record dispositions with evidence |
+| E_COMPLETENESS_SOURCE_STALE / E_COMPLETENESS_ITEM_INVALID / E_COMPLETENESS_ITEM_UNKNOWN / E_COMPLETENESS_EVIDENCE | E | stale manifest source hash, invalid/unknown item, or missing/escaping evidence → fix completeness.json and rerun |
+| W_COMPLETENESS_RETAINED | W | retained source images, legitimate blanks or false positives already have reasons and evidence → review item by item during delivery |
 | E_INDEX_PAGE_RANGE / E_INDEX_PAGE_POLICY / E_INDEX_PAGE_POLICY_MISSING | E | index page range/policy conflict/missing declaration → fix index or page_numbers.csv |
 | W_INDEX_LABEL_UNMATCHED / W_INDEX_UNRESOLVED / W_INDEX_DUPLICATE_LABEL | W | index label/line/duplicate candidates → verify against source |
 | W_INDEX_PAGE_ORIGINAL_UNMAPPED | W | original printed page exceeds source PDF page count; never apply a fixed offset, verify edition/copyright page |
@@ -146,6 +150,8 @@ marker moves to an adjacent line does not false-report; loss always reports.
   `build` advances to built; reviewed/built skip re-import).
 - Authoritative truth: `publication.json` (not hand-edited; metadata is written via the
   `meta` command), glossary.csv.
+- Source-completeness dispositions: `preprocessing/completeness.json` (agent-written,
+  checked by `completeness`, a QA hard gate, and part of the report digest).
 - import blocks (errors): missing file, align broken sequence/empty translation,
   **alignment-table src not in the source text**, **table shape not conserved**. import
   warnings: terminology/marker/footnote/fidelity forward missing blocks/length (hard-defect

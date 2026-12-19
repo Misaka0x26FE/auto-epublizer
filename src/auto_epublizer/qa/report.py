@@ -103,6 +103,8 @@ class QaResult:
     index_audit: dict[str, Any] = field(default_factory=dict)
     # 语义对齐候选：重复/照抄/数字矛盾只报候选，不替代 agent 审校。
     semantic_audit: dict[str, Any] = field(default_factory=dict)
+    # 源书完整性：编号表格、图片占位、纯图片页与空单元格的 agent 处置清单。
+    completeness: dict[str, Any] = field(default_factory=dict)
     # B2 报告失效证据链：生成时刻的产物摘要 + 被审计成品路径（status/ledger 据此判过期）
     artifacts_digest: str = ""
     artifacts_epub: str = ""
@@ -158,6 +160,7 @@ def generate_report(
     note_inventory: dict[str, Any] | None = None,
     index_audit: dict[str, Any] | None = None,
     semantic_audit: dict[str, Any] | None = None,
+    completeness: dict[str, Any] | None = None,
 ) -> QaResult:
     """聚合 G0–G4 + 溯源审计生成放行报告。
 
@@ -240,6 +243,8 @@ def generate_report(
     viewport_checked = bool(viewport_data)
     viewport_findings = list(viewport_data.get("findings") or [])
     viewport_ok = not viewport_checked or bool(viewport_data.get("ok")) and not viewport_findings
+    completeness_data = completeness or {}
+    completeness_ok = not completeness_data or bool(completeness_data.get("ok"))
     review_notes = notes_review or {}
     notes_review_applicable = bool(review_notes.get("applicable"))
     notes_review_open = int(review_notes.get("open") or 0) if notes_review_applicable else 0
@@ -286,6 +291,7 @@ def generate_report(
         and notes_ok
         and notes_review_open == 0
         and viewport_ok
+        and completeness_ok
     )
     if released:
         reason = "ok"
@@ -307,6 +313,8 @@ def generate_report(
         reason = "notes_review_open"
     elif not viewport_ok:
         reason = "viewport_failed"
+    elif not completeness_ok:
+        reason = "completeness_open"
     elif not audit.ok:
         reason = "audit_failed"
     elif catalog_unresolved_open:
@@ -404,6 +412,7 @@ def generate_report(
         note_inventory=dict(note_inventory or {}),
         index_audit=dict(index_audit or {}),
         semantic_audit=dict(semantic_audit or {}),
+        completeness=dict(completeness_data),
         errata_total=int((errata or {}).get("total") or 0),
         errata_confirmed=int((errata or {}).get("confirmed") or 0),
         errata_stale=int((errata or {}).get("stale") or 0),

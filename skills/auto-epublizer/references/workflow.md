@@ -1,4 +1,4 @@
-<!-- i18n: source=workflow.zh.md sha256=f797e688c3db7e1960d2cb8593e2323e61f87fbf63d0fcb346ae2c96f246856f -->
+<!-- i18n: source=workflow.zh.md sha256=efd807fa5f929481c66c09faea7b169a54125fffca1b4fe36079f09112efa8a5 -->
 > **English** | [中文](workflow.zh.md)
 
 # Workflow (stage routing + command overview)
@@ -30,11 +30,12 @@ publication.json present         -> resume: status --json to see the state machi
 
 ### Machine output and exit codes
 
-For `status/build/qa/ledger/import/g0 --json`, stdout contains one JSON value. Predictable input errors return `{"error":{"code":"E_INPUT","message":"…"}}`; artifact contract errors use `E_ARTIFACT_CONTRACT` with `artifact/line/field`, exiting 1. status --all and ledger retain every workspace row: invalid workspaces carry `error` and released=false and cause a nonzero exit rather than being silently filtered out.
+For `status/build/qa/completeness/ledger/import/g0 --json`, stdout contains one JSON value. Predictable input errors return `{"error":{"code":"E_INPUT","message":"…"}}`; artifact contract errors use `E_ARTIFACT_CONTRACT` with `artifact/line/field`, exiting 1. status --all and ledger retain every workspace row: invalid workspaces carry `error` and released=false and cause a nonzero exit rather than being silently filtered out.
 
 - build returns `epub/fallback_units/producer`; ledger returns workspace rows (`-o` writes the same JSON while stdout remains JSON).
 - import retains imported/revalidated/pending/skipped/failed/warnings and adds skipped_details. Nonempty failed exits 1; pending and ordinary idempotent skips are not failures. `terms.status_counts/status_source` describes the persisted analysis/glossary.csv, not a claim that seed terms are confirmed.
 - qa returns report.json fields; g0 returns checked_units/flags. Existing exit semantics remain: 0 means the check ran, **not release approval**. Consumers must inspect qa.released/released_reason or g0.flags[].blocking. Input/execution errors exit nonzero.
+- completeness returns candidates and manifest validation: 0 means all closed, 1 means open candidates/manifest errors; input/execution errors also exit nonzero.
 
 ### Machine next-task pointer (weak-model path)
 
@@ -82,8 +83,9 @@ doctor (capability self-check: toolchain + self-reported multimodal/search)
                  the unified store and auto git commit; knowledge push syncs across devices;
                  the remote is built in as the public store auto-epublizer-knowledge, so
                  init needs no --remote)
+  -> completeness (source-table/image-placeholder/image-only/empty-cell candidates -> agent source repair or disposition manifest)
   -> build     (EPUB build -> output/)
-  -> qa        (epubcheck + unpack audit + G5 release -> report.json)
+  -> qa        (epubcheck + unpack audit + completeness gate + G5 release -> report.json)
   -> delivery  (delivery audit: full validation per references/delivery.md + write
                  reviews/delivery-<ts>.md; mandatory, and after all units are built qa
                  will remind with W_DELIVERY_AUDIT_MISSING)
@@ -241,6 +243,7 @@ auto-epublizer evidence table <baseline.xhtml> --epub <book.epub> --member OEBPS
 auto-epublizer evidence report [--json] [--epub <path>] [--workspace <dir>]
 
 # QA (epubcheck zero errors + unpack audit + provenance audit + G5 release decision)
+auto-epublizer completeness [--workspace <dir>] [--json]
 auto-epublizer qa [--epub <path>] [--workspace <dir>]
 #   release follows the reviews/ ledger (v2: scope/lineage/itemized closure evidence); a local clean review closes no other scope
 
@@ -251,9 +254,11 @@ auto-epublizer convert <input> [--theme standard|compact|spacious] [-o <out.epub
 auto-epublizer status [--workspace <dir>] [--json]
 #   --all: overview of every workspace under the base dir (multi-book summary; issue #32)
 auto-epublizer status --all [--json] [--workspace <work-root>]
+#   --only: scan only named workspaces; repeatable, implies --all, accepts a path relative to the base or an absolute path
+auto-epublizer status --only <workspace> [--only <workspace> ...] [--json] [--workspace <work-root>]
 
 # cross-book ledger (markdown): machine-recomputable columns + blank domain/summary to fill
-auto-epublizer ledger [-o <ledger.md>] [--workspace <work-root>]
+auto-epublizer ledger [--only <workspace> ...] [-o <ledger.md>] [--workspace <work-root>]
 ```
 
 `evidence partition --json` reports two kinds of `cleanup_candidates` for manual review: unmatched source lines after a suspected running head and unmatched short blocks with prominent type on the same page. Check the original using the raw file digest, page, block and character span in `missing`. This list uses the read-only evidence workflow. The existing per-line fields still report partition completeness. Interpret an empty candidate list alongside raw evidence availability and the unresolved line count.
@@ -269,7 +274,7 @@ Not every command supports `--json`; do not append it mechanically to arbitrary 
 
 | Command | Machine-readable interface |
 |---|---|
-| `doctor`, `status` (including `--all`), `notes status`, `knowledge status`, `evidence source/partition/report/page-numbers/index/toc-diff/notes`, `pdf`, `pdf-verify` | Explicit `--json`; parse stdout as JSON |
+| `doctor`, `status` (including `--all`/`--only`), `notes status`, `knowledge status`, `evidence source/partition/report/page-numbers/index/toc-diff/notes`, `pdf`, `pdf-verify` | Explicit `--json`; parse stdout as JSON |
 | `qa` | Read workspace `report.json`, then check freshness with `status --json`; exit 0 means execution finished, not released |
 | `build`, `import`, `g0`, `meta` | Follow actual help, reject nonzero exits, then read applicable state through `status --json` / `report.json`; rerun QA after later edits |
 | `ledger` | Markdown; use `-o` for a file and `status --all --json` for progress decisions, not colored summaries |
@@ -325,6 +330,10 @@ Keep one separate workspace per book; `status --all` and `ledger` are the cross-
 - `status --all --json` recomputes per-book `progress` (`released` / `built_not_released` /
   `preprocessing`), unit counts and words; `ledger` renders them as a table whose
   domain/summary columns the agent fills. **Never hand-maintain the numbers** — recompute.
+- For a targeted check, pass `--only` once or repeatedly to `status` or `ledger`. Each
+  selector is a workspace directory (or `publication.json`) relative to the base or an
+  absolute path. Only those roots are scanned; an invalid unselected workspace has no
+  effect, while an unknown selector or a bad selected workspace fails loudly.
 
 ## Multi-batch outbox archiving (maintenance)
 

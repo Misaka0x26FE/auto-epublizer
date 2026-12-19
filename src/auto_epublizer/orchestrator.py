@@ -2626,6 +2626,17 @@ def qa(
             str(finding["message"]),
             data=finding.get("data") or {},
         )
+    # 源书完整性：编号表格、图片占位、纯图片页与空单元格必须有逐项处置清单。
+    from .qa.completeness import audit_completeness
+
+    completeness = audit_completeness(store)
+    for finding in completeness["findings"]:
+        audit.add(
+            str(finding["level"]),
+            str(finding["code"]),
+            str(finding["message"]),
+            data=finding.get("data") or {},
+        )
     # 源注清点（P0）：有注文证据却未登记、候选未处置、inventory=unverified 都阻断。
     from .qa.note_inventory_gate import audit_note_inventory
 
@@ -2786,6 +2797,7 @@ def qa(
         note_inventory=note_inventory,
         index_audit=index_audit,
         semantic_audit=semantic_audit,
+        completeness=completeness,
     )
     _write_g0_details(store, report, g0_flags)
     if hygiene_summary.get("error"):
@@ -3071,6 +3083,15 @@ def _derive_next_tasks(
             continue
         reason = str(s.get("reason") or "")
         if s["id"] not in _unit_ids:
+            if reason == "completeness_open":
+                return [
+                    _task(
+                        "completeness",
+                        "源书完整性候选未闭合：运行 completeness 查看候选，回源修复或在 "
+                        "preprocessing/completeness.json 逐项登记处置与证据",
+                        done_when={"cmd": "completeness"},
+                    )
+                ]
             if reason == "report_stale":
                 if report_info["reason"] != "artifacts_changed":
                     return [_task("qa", "报告证据不可核验，重跑 qa（见 report.json）")]
@@ -3187,6 +3208,7 @@ def _derive_next_tasks(
                 "terminology_open": "核对 g0_flags 中未清零的术语",
                 "glossary_conflict_open": "裁决术语冲突并重新校验已译单元",
                 "catalog_open": "核对原页并处理 catalog.csv 的未决项",
+                "completeness_open": "运行 completeness，修复候选或补齐处置清单与证据",
                 "notes_open": "核对 notes status 与 EPUB 注释门的诊断",
                 "audit_failed": "核对成品审计错误并修复对应输入",
                 "epubcheck_not_run": "用 doctor 检查 EPUBCheck，再重跑 qa",
@@ -3222,7 +3244,7 @@ def _is_tool_tree(d: Path) -> bool:
     return (d / "pyproject.toml").is_file() and (d / "src" / "auto_epublizer").is_dir()
 
 
-def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
+def status_all(base_dir: str | Path, only: list[str] | None = None) -> list[dict[str, Any]]:
     """多工作区总览（issue #32）：扫描 base_dir 下的 auto-epublizer 工作区。
 
     每项给出机器可重算字段：slug/title/units_total/unit_status/words、
@@ -3233,6 +3255,10 @@ def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
     **布局容错**（R0，2026-10-05 现场核对）：真实工作区常嵌套一层
     （``<base>/<slug>/book/publication.json``），故递归查找（限深 3、跳过隐藏目录）；
     并按 ``schema_version`` 过滤，跳过同目录下别的工具的工作区（如 ``epub-builder``）。
+
+    ``only`` 是显式工作区选择器（相对 ``base_dir`` 或绝对路径，可给目录或
+    ``publication.json``）。提供时只递归这些选定的根，未选工作区不会被读取；
+    显式选择拼错时报错，不静默返回空台账。
     """
     from datetime import datetime
 
@@ -3240,14 +3266,37 @@ def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
 
     base = Path(base_dir).resolve()
     rows: list[dict[str, Any]] = []
-    if not base.is_dir():
+    if not only and not base.is_dir():
         return rows
-    for pub_file in sorted(base.rglob("publication.json")):
+
+    roots: list[Path] = []
+    if only:
+        for selector in only:
+            candidate = Path(selector)
+            if not candidate.is_absolute():
+                candidate = base / candidate
+            candidate = candidate.resolve()
+            if candidate.is_file() and candidate.name == "publication.json":
+                candidate = candidate.parent
+            if not candidate.is_dir() or not any(candidate.rglob("publication.json")):
+                raise ValueError(f"未找到工作区（--only）：{selector}")
+            roots.append(candidate)
+    else:
+        roots.append(base)
+
+    discovered: dict[Path, Path] = {}
+    for root in roots:
+        for pub_file in root.rglob("publication.json"):
+            discovered.setdefault(pub_file.resolve(), root)
+
+    for pub_file in sorted(discovered):
+        root = discovered[pub_file]
         try:
             rel = pub_file.relative_to(base)
         except ValueError:
-            continue
-        if len(rel.parts) - 1 > 3 or any(p.startswith(".") for p in rel.parts[:-1]):
+            rel = pub_file.relative_to(root)
+        rel_root = pub_file.relative_to(root)
+        if len(rel_root.parts) - 1 > 3 or any(p.startswith(".") for p in rel_root.parts[:-1]):
             continue
         ws = pub_file.parent
         # 跳过 CLI 自身仓库树（issue #33）：base 自身若是仓库（用户在仓库内扫描）不跳过，
@@ -3321,7 +3370,7 @@ def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
         published_slug = pub.get("slug")
         # 嵌套布局：<base>/<slug>/book/publication.json 的 slug 常被写成 "book"，
         # 故优先取 base 下的一级目录名做标签，避免同名歧义（R0）。
-        fallback_slug = rel.parts[0] if rel.parts else ws.name
+        fallback_slug = rel.parts[0] if len(rel.parts) > 1 else ws.name
         slug = published_slug if published_slug and published_slug != "book" else fallback_slug
         rows.append(
             {
@@ -3356,6 +3405,8 @@ def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
                     "progress": "error",
                 }
             )
+    if only and not rows:
+        raise ValueError(f"未找到 auto-epublizer 工作区（--only）：{', '.join(only)}")
     return rows
 
 
@@ -3473,6 +3524,12 @@ def status(
             stale.append(
                 {"id": "catalog", "status": "included_unbound", "reason": "catalog_binding_broken"}
             )
+    # 源书完整性对账：候选存在但清单缺失/未闭合时，优先派发 completeness。
+    from .qa.completeness import audit_completeness
+
+    completeness_state = audit_completeness(store)
+    if not completeness_state["ok"]:
+        stale.append({"id": "completeness", "status": "open", "reason": "completeness_open"})
     # B2 报告失效对账：报告声称 released 但产物已变 → 过期（不得当当前证据）
     report_info = report_state(store)
     if report_info["stale"]:
@@ -3509,6 +3566,7 @@ def status(
         "has_preprocessing": has_preprocessing,
         "preprocessing_complete": preprocessing_complete,
         "catalog": catalog,
+        "completeness": completeness_state,
         "notes": notes_state,
         "cover": _cover_state(store, pub, cfg),
         "review": review_state,

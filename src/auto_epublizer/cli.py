@@ -188,20 +188,25 @@ def status(
     all_workspaces: bool = typer.Option(
         False, "--all", help="总览 base 目录下所有工作区（多工作区台账，issue #32）"
     ),
+    only: list[str] | None = typer.Option(
+        None,
+        "--only",
+        help="只扫描指定工作区（相对 base 的路径或绝对路径，可重复；隐含 --all）",
+    ),
     json_output: bool = typer.Option(False, "--json", help="输出 JSON"),
     config: str | None = typer.Option(None, "--config", help="配置文件路径"),
 ) -> None:
-    """查看工作区进度 / 状态机（--all 为多工作区总览）。"""
+    """查看工作区进度 / 状态机（--all 全量总览，--only 定向扫描）。"""
     try:
         cfg = load_config(config or _CONFIG_PATH)
-        if all_workspaces:
-            rows = orch.status_all(workspace or cfg.paths.workspaces_dir)
+        if all_workspaces or only:
+            rows = orch.status_all(workspace or cfg.paths.workspaces_dir, only=only)
         else:
             store = _store_from(workspace, cfg)
             data = orch.status(store, config=cfg)
     except (ValueError, OSError, typer.BadParameter) as exc:
         _command_error(exc, json_output=json_output)
-    if all_workspaces:
+    if all_workspaces or only:
         if json_output:
             _emit_json(json.dumps(rows, ensure_ascii=False, indent=2))
             if any(r.get("error") for r in rows):
@@ -242,14 +247,19 @@ def ledger(
     workspace: str | None = typer.Option(
         None, "--workspace", help="工作区根目录（缺省取 config.paths.workspaces_dir）"
     ),
+    only: list[str] | None = typer.Option(
+        None,
+        "--only",
+        help="只扫描指定工作区（相对 base 的路径或绝对路径，可重复）",
+    ),
     output: str | None = typer.Option(None, "-o", "--output", help="写入文件（缺省 stdout）"),
     config: str | None = typer.Option(None, "--config", help="配置文件路径"),
     json_output: bool = typer.Option(False, "--json", help="输出结构化台账 JSON"),
 ) -> None:
-    """输出跨书台账 markdown（issue #32）：机器可重算字段 + 待 agent 填的领域/摘要。"""
+    """输出跨书台账 markdown（issue #32）：机器可重算字段 + 待 agent 填的领域/摘要；--only 定向扫描。"""
     try:
         cfg = load_config(config or _CONFIG_PATH)
-        rows = orch.status_all(workspace or cfg.paths.workspaces_dir)
+        rows = orch.status_all(workspace or cfg.paths.workspaces_dir, only=only)
         text = (
             json.dumps(rows, ensure_ascii=False, indent=2)
             if json_output
@@ -1084,6 +1094,36 @@ def pdf_verify(
 
 
 @app.command()
+def completeness(
+    workspace: str | None = typer.Option(None, "--workspace", help="工作区目录"),
+    config: str | None = typer.Option(None, "--config", help="配置文件路径"),
+    json_output: bool = typer.Option(False, "--json", help="输出完整性候选与处置清单 JSON"),
+) -> None:
+    """扫描源书完整性候选并校验 preprocessing/completeness.json（零 token）。"""
+    from .qa.completeness import audit_completeness
+
+    try:
+        cfg = load_config(config or _CONFIG_PATH)
+        store = _store_from(workspace, cfg)
+        result = audit_completeness(store)
+    except (ValueError, OSError, RuntimeError, typer.BadParameter) as e:
+        _command_error(e, json_output=json_output)
+    if json_output:
+        _emit_json(json.dumps(result, ensure_ascii=False, indent=2))
+    else:
+        counts = result["counts"]
+        console.print(
+            f"  完整性候选：{counts.get('total', 0)}；未闭合：{counts.get('open', 0)}；"
+            f"已修复：{counts.get('fixed', 0)}；保留："
+            f"{counts.get('retained_source_image', 0) + counts.get('legitimate', 0) + counts.get('false_positive', 0)}"
+        )
+        for finding in result["findings"]:
+            console.print(f"  {finding['code']}：{finding['message']}")
+    if not result["ok"]:
+        raise typer.Exit(1)
+
+
+@app.command()
 def qa(
     workspace: str | None = typer.Option(None, "--workspace", help="工作区目录"),
     epub: str | None = typer.Option(None, "--epub", help="待检 EPUB 路径"),
@@ -1124,7 +1164,8 @@ def qa(
     console.print(
         f"  硬门：术语命中 {report['g0_terminology_open']}；"
         f"结构违例 {report.get('g0_structure_open', 0)}；"
-        f"术语冲突未裁决 {report.get('glossary_conflicts_open', 0)}"
+        f"术语冲突未裁决 {report.get('glossary_conflicts_open', 0)}；"
+        f"完整性未闭合 {((report.get('completeness') or {}).get('counts') or {}).get('open', 0)}"
     )
     if report["released"]:
         console.print("  G5 放行：是")

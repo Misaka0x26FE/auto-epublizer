@@ -27,11 +27,12 @@ checkout、项目 `uv` 环境与无覆盖骨架生成；安装 Skill 不等于�
 
 ### 机器输出与退出码
 
-`status/build/qa/ledger/import/g0 --json` 的 stdout 只输出一个 JSON 值；可预期输入错误返回 `{"error":{"code":"E_INPUT","message":"…"}}`，产物契约错误为 `E_ARTIFACT_CONTRACT` 并带 `artifact/line/field`，退出码为 1。status --all 与 ledger 保留逐工作区行，坏工作区行带 `error`、released=false 且命令非零退出，不过滤掉坏书。
+`status/build/qa/completeness/ledger/import/g0 --json` 的 stdout 只输出一个 JSON 值；可预期输入错误返回 `{"error":{"code":"E_INPUT","message":"…"}}`，产物契约错误为 `E_ARTIFACT_CONTRACT` 并带 `artifact/line/field`，退出码为 1。status --all 与 ledger 保留逐工作区行，坏工作区行带 `error`、released=false 且命令非零退出，不过滤掉坏书。
 
 - build：`epub/fallback_units/producer`；ledger：工作区行数组（`-o` 写同份 JSON，stdout 仍为 JSON）。
 - import：保留 imported/revalidated/pending/skipped/failed/warnings，并返回 skipped_details；failed 非空退出 1，pending 或正常幂等跳过不等于失败。术语导入的 `terms.status_counts/status_source` 反映落盘 analysis/glossary.csv，不把 seed 冒称 confirmed。
 - qa：直接输出 report.json 的字段；g0：checked_units/flags。沿用原有退出码含义：0 表示检查已运行，**不等于放行**；调用方必须读取 qa.released/released_reason 或 g0.flags[].blocking。输入/运行错误非零。
+- completeness：输出候选与清单校验结果；0 表示全部闭合，1 表示存在未闭合候选/清单错误，输入/运行错误也非零。
 
 ### 机器「下一任务」指针（弱模型路径）
 
@@ -69,8 +70,9 @@ doctor（能力自检：工具链 + 自报 multimodal/search）
   -> 统一库回写（knowledge import：工作区已确认术语合并进统一库并自动 git 提交；
                  knowledge push 推送远端跨设备同步；远端地址已固化为公共库
                  auto-epublizer-knowledge，init 无需 --remote）
+  -> completeness（源表/图片占位/纯图片页/空单元格候选 -> agent 回源修复或写处置清单）
   -> build     （EPUB 封装 -> output/）
-  -> qa        （epubcheck + 解包审计 + G5 放行 -> report.json）
+  -> qa        （epubcheck + 解包审计 + 完整性门 + G5 放行 -> report.json）
   -> delivery  （交付审计：按 references/delivery.md 全量校验 + 写
                  reviews/delivery-<ts>.md；强制，全部单元 built 后 qa 会以
                  W_DELIVERY_AUDIT_MISSING 提示）
@@ -212,6 +214,7 @@ auto-epublizer evidence table <基准.xhtml> --epub <成品.epub> --member OEBPS
 auto-epublizer evidence report [--json] [--epub <path>] [--workspace <dir>]
 
 # 质检（epubcheck 零 error + 解包审计 + 溯源审计 + G5 放行判定）
+auto-epublizer completeness [--workspace <dir>] [--json]
 auto-epublizer qa [--epub <path>] [--workspace <dir>]
 #   审校放行看 reviews/ 账本（v2：scope/血缘/逐项结案证据）；局部 clean 不关闭其他范围
 
@@ -222,9 +225,11 @@ auto-epublizer convert <input> [--theme standard|compact|spacious] [-o <out.epub
 auto-epublizer status [--workspace <dir>] [--json]
 #   --all：总览 base 目录下所有工作区（多书汇总；issue #32）
 auto-epublizer status --all [--json] [--workspace <work-root>]
+#   --only：只扫描指定工作区；可重复，隐含 --all；可给相对 base 的路径或绝对路径
+auto-epublizer status --only <workspace> [--only <workspace> ...] [--json] [--workspace <work-root>]
 
 # 跨书台账（markdown）：机器可重算列 + 待填领域/摘要
-auto-epublizer ledger [-o <ledger.md>] [--workspace <work-root>]
+auto-epublizer ledger [--only <workspace> ...] [-o <ledger.md>] [--workspace <work-root>]
 ```
 
 `evidence partition --json` 的 `cleanup_candidates` 提示两类待核文本：疑似页眉之后未匹配的原行，以及同页字号突出的未匹配短块。按 `missing` 中的原始文件摘要、页、块及字符区间回查底本。该候选列表沿用只读取证流程，分区完整性仍由原有逐行字段报告。候选为空也需结合原始证据的可用性和未决行数判读。
@@ -240,7 +245,7 @@ auto-epublizer ledger [-o <ledger.md>] [--workspace <work-root>]
 
 | 命令 | 机器读取方式 |
 |---|---|
-| `doctor`、`status`（含 `--all`）、`notes status`、`knowledge status`、`evidence source/partition/report/page-numbers/index/toc-diff/notes`、`pdf`、`pdf-verify` | 显式 `--json`，stdout 解析 JSON |
+| `doctor`、`status`（含 `--all`/`--only`）、`notes status`、`knowledge status`、`evidence source/partition/report/page-numbers/index/toc-diff/notes`、`pdf`、`pdf-verify` | 显式 `--json`，stdout 解析 JSON |
 | `qa` | 运行后读工作区 `report.json`，再用 `status --json` 确认报告未 stale；退出 0 仅表示执行结束，不代表 released |
 | `build`、`import`、`g0`、`meta` | 按真实帮助调用；检查非零退出码，再通过 `status --json` / `report.json` 读取适用状态；后续修改后重跑 QA |
 | `ledger` | Markdown，需文件时用 `-o`；进度机器决策用 `status --all --json`，不解析彩色摘要 |
@@ -290,6 +295,9 @@ auto-epublizer status --workspace <dir> --json
 - `status --all --json` 重算每本的 `progress`（`released` / `built_not_released` /
   `preprocessing`）、单元数与词数；`ledger` 渲染成表，领域/摘要两列由 agent 填。
   **数字绝不手维护**——可随时重算核对。
+- 定向核查时给 `status` 或 `ledger` 传一次或多次 `--only`。选择器可为工作区目录
+  （或 `publication.json`），相对 base 或使用绝对路径；只递归这些根，未选工作区即使损坏也不影响结果，
+  选择器拼错或被选工作区本身损坏会明确报错。
 
 ## 多批次 outbox 归档（维护）
 

@@ -19,6 +19,7 @@ from .artifacts import (
     review_ledger,
 )
 from .audit import AuditFinding, AuditResult, audit_epub
+from .completeness import audit_completeness, scan_completeness
 from .epubcheck import EpubcheckResult, run_epubcheck
 from .notes_audit import NotesAuditResult, audit_notes_epub
 from .provenance import ProvenanceResult, audit_provenance
@@ -33,6 +34,7 @@ __all__ = [
     "QaResult",
     "artifacts_digest",
     "audit_epub",
+    "audit_completeness",
     "audit_notes_epub",
     "audit_provenance",
     "generate_report",
@@ -43,4 +45,5 @@ __all__ = [
     "review_inputs_digest",
     "review_ledger",
     "run_epubcheck",
+    "scan_completeness",
 ]

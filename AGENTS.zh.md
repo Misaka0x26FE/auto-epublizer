@@ -140,7 +140,8 @@ auto-epublizer pdf-verify --pdf output/book.pdf  # 核对源 EPUB/PDF 哈希与�
 auto-epublizer archive <outbox> [--apply|--recover]  # 旧批次归档：默认只读预览；--apply 事务移动/改链接/补忽略规则
 
 # 8. 质检（G0 静态校验 + G4 审计 + G5 汇总放行 → report.json）
-auto-epublizer qa             # 结构审计 + epubcheck（有注书另跑独立成品注释门；notes_open 阻断放行）
+auto-epublizer completeness   # 源表/图片占位/纯图片页/空单元格候选 + agent 处置清单
+auto-epublizer qa             # 结构审计 + epubcheck + 完整性硬门（有注书另跑独立成品注释门；notes_open 阻断放行）
 #    审校放行按 reviews/ 账本（review/ledger.py）判定：v2 result.json 的 scope/血缘/逐项
 #    结案证据；局部 clean 不关闭其他范围；缺父/成环/输入摘要不符不放行
 auto-epublizer status --json  # 查看进度/状态机/产物-状态对账（含 next_tasks 机器指针）
@@ -250,6 +251,7 @@ skills/auto-epublizer/
 ├── preprocessing/    ⑧ 预处理层：facts.json/facts.md（CLI 零 token 事实）+
 │                       agent 撰写的 todo.md（逐细节任务清单）/ plan/global/units/terms/risks/report
 │                       + catalog.csv（可选源盘点：included/physical/excluded/unresolved）
+│                       + completeness.json（agent 源书完整性处置清单；存在候选时必需）
 │                       + repairs.jsonl（可选语义整备留痕：done/unresolved）
 │                       + structure.csv（可选结构重建清单，restructure 登记用）
 │                       + note_candidates.jsonl（有注书：notes candidates 导出的注释候选+处置）
