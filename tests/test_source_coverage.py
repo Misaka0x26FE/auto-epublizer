@@ -449,3 +449,227 @@ def test_catalog_approved_noise_is_not_a_lost_line(tmp_path: Path) -> None:
     result = audit_source_coverage(store)
     assert result["ok"] is True
     assert result["partition"]["counts"]["noise"] == 1
+
+
+def test_footnote_anchor_and_raw_note_number_are_structural(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nAlpha scale.[^ref-1] By contrast.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Alpha scale.1 By contrast."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_source_note_number_stripping_preserves_decimal(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nValue 4.1 billion under the Agreement.[^ref-1]\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Value 4.1 billion under the Agreement.97"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_source_note_number_after_year_is_structural(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nIn 1924.[^ref-1] The result followed.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "In 1924.7 The result followed."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_source_note_number_after_quote_is_structural(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nUnder the circumstances',[^ref-1] this followed.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Under the circumstances',89 this followed."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_numeric_note_variant_does_not_hide_real_decimal(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nMG 34. Significantly, value 4.1 billion remained.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "MG 34.18 Significantly, value 4.1 billion remained."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_comma_quantity_is_not_treated_as_note_number(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nBy the end of May, 30 per cent of the aircraft remained.\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "By the end of May, 30 per cent of the aircraft remained."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_table_pipes_and_thousands_separators_are_structural(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\n| Value |\n| --- |\n| 2494 |\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Value\n2,494"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_notes_json_source_text_covers_note_pages(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nBody.\n",
+        encoding="utf-8",
+    )
+    (store.structured_dir / "notes.json").write_text(
+        json.dumps({"notes": [{"source_label": "1", "source_markdown": "Note source text."}]}),
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Body.\n1 Note source text."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_note_page_context_accepts_verified_ocr_variant(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nBody.\n",
+        encoding="utf-8",
+    )
+    (store.structured_dir / "notes.json").write_text(
+        json.dumps({"notes": [{"source_label": "1", "source_markdown": "Deutschland source."}]}),
+        encoding="utf-8",
+    )
+    (store.preprocessing_dir / "catalog.csv").write_text(
+        "item,kind,status,locator,unit_id,note\nNotes,footnote,physical,page-001.json,,注文页\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Body.\n1 Deutscbland source."
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_discretionary_hyphen_prefix_can_cross_page_boundary(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=2)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nThe preeminent force continued.\n",
+        encoding="utf-8",
+    )
+    first = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(first.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "The pre-"
+    first.write_text(json.dumps(data), encoding="utf-8")
+    second = store.structured_dir / "raw" / "page-002.json"
+    data = json.loads(second.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "eminent force continued."
+    second.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is True
+    assert result["partition"]["hard_unresolved"] == 0
+
+
+def test_coverage_normalization_does_not_hide_changed_number(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nValue 2494\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Value 2495"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is False
+    assert any(f["code"] == "E_SOURCE_PARTITION_UNRESOLVED" for f in result["findings"])
+
+
+def test_coverage_normalization_does_not_hide_changed_decimal(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nValue 4.1 billion\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Value 4.2 billion"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is False
+    assert any(f["code"] == "E_SOURCE_PARTITION_UNRESOLVED" for f in result["findings"])
+
+
+def test_coverage_normalization_preserves_decimal_comma(tmp_path: Path) -> None:
+    store = _pdf_workspace(tmp_path, pages=1)
+    unit = store.load_publication().units[0]
+    (store.structured_dir / unit.meta["rel_path"]).write_text(
+        "# Book\n\nValue 4,1 billion\n",
+        encoding="utf-8",
+    )
+    path = store.structured_dir / "raw" / "page-001.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["blocks"][0]["text"] = "Value 4,2 billion"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    result = audit_source_coverage(store)
+    assert result["ok"] is False
+    assert any(f["code"] == "E_SOURCE_PARTITION_UNRESOLVED" for f in result["findings"])
