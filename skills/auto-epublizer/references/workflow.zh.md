@@ -225,9 +225,11 @@ auto-epublizer convert <input> [--theme standard|compact|spacious] [-o <out.epub
 auto-epublizer status [--workspace <dir>] [--json]
 #   --all：总览 base 目录下所有工作区（多书汇总；issue #32）
 auto-epublizer status --all [--json] [--workspace <work-root>]
+#   --only：只扫描指定工作区；可重复，隐含 --all；可给相对 base 的路径或绝对路径
+auto-epublizer status --only <workspace> [--only <workspace> ...] [--json] [--workspace <work-root>]
 
 # 跨书台账（markdown）：机器可重算列 + 待填领域/摘要
-auto-epublizer ledger [-o <ledger.md>] [--workspace <work-root>]
+auto-epublizer ledger [--only <workspace> ...] [-o <ledger.md>] [--workspace <work-root>]
 ```
 
 `evidence partition --json` 的 `cleanup_candidates` 提示两类待核文本：疑似页眉之后未匹配的原行，以及同页字号突出的未匹配短块。按 `missing` 中的原始文件摘要、页、块及字符区间回查底本。该候选列表沿用只读取证流程，分区完整性仍由原有逐行字段报告。候选为空也需结合原始证据的可用性和未决行数判读。
@@ -243,7 +245,7 @@ auto-epublizer ledger [-o <ledger.md>] [--workspace <work-root>]
 
 | 命令 | 机器读取方式 |
 |---|---|
-| `doctor`、`status`（含 `--all`）、`notes status`、`knowledge status`、`evidence source/partition/report/page-numbers/index/toc-diff/notes`、`pdf`、`pdf-verify` | 显式 `--json`，stdout 解析 JSON |
+| `doctor`、`status`（含 `--all`/`--only`）、`notes status`、`knowledge status`、`evidence source/partition/report/page-numbers/index/toc-diff/notes`、`pdf`、`pdf-verify` | 显式 `--json`，stdout 解析 JSON |
 | `qa` | 运行后读工作区 `report.json`，再用 `status --json` 确认报告未 stale；退出 0 仅表示执行结束，不代表 released |
 | `build`、`import`、`g0`、`meta` | 按真实帮助调用；检查非零退出码，再通过 `status --json` / `report.json` 读取适用状态；后续修改后重跑 QA |
 | `ledger` | Markdown，需文件时用 `-o`；进度机器决策用 `status --all --json`，不解析彩色摘要 |
@@ -293,6 +295,9 @@ auto-epublizer status --workspace <dir> --json
 - `status --all --json` 重算每本的 `progress`（`released` / `built_not_released` /
   `preprocessing`）、单元数与词数；`ledger` 渲染成表，领域/摘要两列由 agent 填。
   **数字绝不手维护**——可随时重算核对。
+- 定向核查时给 `status` 或 `ledger` 传一次或多次 `--only`。选择器可为工作区目录
+  （或 `publication.json`），相对 base 或使用绝对路径；只递归这些根，未选工作区即使损坏也不影响结果，
+  选择器拼错或被选工作区本身损坏会明确报错。
 
 ## 多批次 outbox 归档（维护）
 

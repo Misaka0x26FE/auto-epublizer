@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from typer.testing import CliRunner
 
 from auto_epublizer import orchestrator as orch
@@ -148,3 +149,85 @@ def test_cli_ledger_file_output_single_line_rows(tmp_path: Path) -> None:
         rows = [ln for ln in text.splitlines() if ln.startswith(f"| {slug} ")]
         assert len(rows) == 1, text
         assert rows[0].rstrip().endswith("|")
+
+
+def test_status_all_only_scans_selected_workspace(tmp_path: Path) -> None:
+    """定向扫描：未选工作区即使损坏也不能被读取或影响结果。"""
+    base = _two_workspaces(tmp_path)
+    (base / "beta/publication.json").write_text("{", encoding="utf-8")
+
+    rows = orch.status_all(base, only=["alpha"])
+
+    assert [r["slug"] for r in rows] == ["alpha"]
+    assert "error" not in rows[0]
+
+
+def test_status_all_only_accepts_workspace_path(tmp_path: Path) -> None:
+    """--only 可直接给工作区目录，兼容 <base>/<slug>/ 与 <base>/<slug>/book/。"""
+    base = _two_workspaces(tmp_path)
+
+    rows = orch.status_all(base, only=[str(base / "alpha")])
+
+    assert [r["slug"] for r in rows] == ["alpha"]
+
+
+def test_status_all_only_unknown_workspace_is_error(tmp_path: Path) -> None:
+    """显式选择器拼错时fail loudly，不静默返回空台账。"""
+    base = _two_workspaces(tmp_path)
+
+    with pytest.raises(ValueError, match="未找到工作区"):
+        orch.status_all(base, only=["missing"])
+
+
+def test_status_all_only_keeps_selected_bad_workspace_error(tmp_path: Path) -> None:
+    """定向扫描不隐藏被选工作区自身的输入错误。"""
+    base = _two_workspaces(tmp_path)
+    (base / "beta/publication.json").write_text("{", encoding="utf-8")
+
+    rows = orch.status_all(base, only=["beta"])
+
+    assert [r["slug"] for r in rows] == ["beta"]
+    assert rows[0]["error"]["code"] == "E_INPUT"
+
+
+def test_cli_status_only_json_without_all(tmp_path: Path) -> None:
+    """status --only 隐含多区总览模式，但只读指定工作区。"""
+    base = _two_workspaces(tmp_path)
+
+    result = runner.invoke(app, ["status", "--only", "alpha", "--json", "--workspace", str(base)])
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert [r["slug"] for r in data] == ["alpha"]
+
+
+def test_cli_status_only_unknown_is_structured_error(tmp_path: Path) -> None:
+    base = _two_workspaces(tmp_path)
+
+    result = runner.invoke(app, ["status", "--only", "missing", "--json", "--workspace", str(base)])
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "E_INPUT"
+
+
+def test_cli_ledger_only_repeatable(tmp_path: Path) -> None:
+    """ledger --only 可重复，一次只生成选定著作的机器行。"""
+    base = _two_workspaces(tmp_path)
+
+    result = runner.invoke(
+        app,
+        [
+            "ledger",
+            "--only",
+            "alpha",
+            "--only",
+            str(base / "beta"),
+            "--json",
+            "--workspace",
+            str(base),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert [r["slug"] for r in data] == ["alpha", "beta"]

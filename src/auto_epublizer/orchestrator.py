@@ -3244,7 +3244,7 @@ def _is_tool_tree(d: Path) -> bool:
     return (d / "pyproject.toml").is_file() and (d / "src" / "auto_epublizer").is_dir()
 
 
-def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
+def status_all(base_dir: str | Path, only: list[str] | None = None) -> list[dict[str, Any]]:
     """多工作区总览（issue #32）：扫描 base_dir 下的 auto-epublizer 工作区。
 
     每项给出机器可重算字段：slug/title/units_total/unit_status/words、
@@ -3255,6 +3255,10 @@ def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
     **布局容错**（R0，2026-10-05 现场核对）：真实工作区常嵌套一层
     （``<base>/<slug>/book/publication.json``），故递归查找（限深 3、跳过隐藏目录）；
     并按 ``schema_version`` 过滤，跳过同目录下别的工具的工作区（如 ``epub-builder``）。
+
+    ``only`` 是显式工作区选择器（相对 ``base_dir`` 或绝对路径，可给目录或
+    ``publication.json``）。提供时只递归这些选定的根，未选工作区不会被读取；
+    显式选择拼错时报错，不静默返回空台账。
     """
     from datetime import datetime
 
@@ -3262,14 +3266,37 @@ def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
 
     base = Path(base_dir).resolve()
     rows: list[dict[str, Any]] = []
-    if not base.is_dir():
+    if not only and not base.is_dir():
         return rows
-    for pub_file in sorted(base.rglob("publication.json")):
+
+    roots: list[Path] = []
+    if only:
+        for selector in only:
+            candidate = Path(selector)
+            if not candidate.is_absolute():
+                candidate = base / candidate
+            candidate = candidate.resolve()
+            if candidate.is_file() and candidate.name == "publication.json":
+                candidate = candidate.parent
+            if not candidate.is_dir() or not any(candidate.rglob("publication.json")):
+                raise ValueError(f"未找到工作区（--only）：{selector}")
+            roots.append(candidate)
+    else:
+        roots.append(base)
+
+    discovered: dict[Path, Path] = {}
+    for root in roots:
+        for pub_file in root.rglob("publication.json"):
+            discovered.setdefault(pub_file.resolve(), root)
+
+    for pub_file in sorted(discovered):
+        root = discovered[pub_file]
         try:
             rel = pub_file.relative_to(base)
         except ValueError:
-            continue
-        if len(rel.parts) - 1 > 3 or any(p.startswith(".") for p in rel.parts[:-1]):
+            rel = pub_file.relative_to(root)
+        rel_root = pub_file.relative_to(root)
+        if len(rel_root.parts) - 1 > 3 or any(p.startswith(".") for p in rel_root.parts[:-1]):
             continue
         ws = pub_file.parent
         # 跳过 CLI 自身仓库树（issue #33）：base 自身若是仓库（用户在仓库内扫描）不跳过，
@@ -3343,7 +3370,7 @@ def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
         published_slug = pub.get("slug")
         # 嵌套布局：<base>/<slug>/book/publication.json 的 slug 常被写成 "book"，
         # 故优先取 base 下的一级目录名做标签，避免同名歧义（R0）。
-        fallback_slug = rel.parts[0] if rel.parts else ws.name
+        fallback_slug = rel.parts[0] if len(rel.parts) > 1 else ws.name
         slug = published_slug if published_slug and published_slug != "book" else fallback_slug
         rows.append(
             {
@@ -3378,6 +3405,8 @@ def status_all(base_dir: str | Path) -> list[dict[str, Any]]:
                     "progress": "error",
                 }
             )
+    if only and not rows:
+        raise ValueError(f"未找到 auto-epublizer 工作区（--only）：{', '.join(only)}")
     return rows
 
 

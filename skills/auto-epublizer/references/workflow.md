@@ -1,4 +1,4 @@
-<!-- i18n: source=workflow.zh.md sha256=091f6f7a7729a805a0c1270ac0be75a390e9833dd0e116d2143ae77374d5ba67 -->
+<!-- i18n: source=workflow.zh.md sha256=efd807fa5f929481c66c09faea7b169a54125fffca1b4fe36079f09112efa8a5 -->
 > **English** | [中文](workflow.zh.md)
 
 # Workflow (stage routing + command overview)
@@ -254,9 +254,11 @@ auto-epublizer convert <input> [--theme standard|compact|spacious] [-o <out.epub
 auto-epublizer status [--workspace <dir>] [--json]
 #   --all: overview of every workspace under the base dir (multi-book summary; issue #32)
 auto-epublizer status --all [--json] [--workspace <work-root>]
+#   --only: scan only named workspaces; repeatable, implies --all, accepts a path relative to the base or an absolute path
+auto-epublizer status --only <workspace> [--only <workspace> ...] [--json] [--workspace <work-root>]
 
 # cross-book ledger (markdown): machine-recomputable columns + blank domain/summary to fill
-auto-epublizer ledger [-o <ledger.md>] [--workspace <work-root>]
+auto-epublizer ledger [--only <workspace> ...] [-o <ledger.md>] [--workspace <work-root>]
 ```
 
 `evidence partition --json` reports two kinds of `cleanup_candidates` for manual review: unmatched source lines after a suspected running head and unmatched short blocks with prominent type on the same page. Check the original using the raw file digest, page, block and character span in `missing`. This list uses the read-only evidence workflow. The existing per-line fields still report partition completeness. Interpret an empty candidate list alongside raw evidence availability and the unresolved line count.
@@ -272,7 +274,7 @@ Not every command supports `--json`; do not append it mechanically to arbitrary 
 
 | Command | Machine-readable interface |
 |---|---|
-| `doctor`, `status` (including `--all`), `notes status`, `knowledge status`, `evidence source/partition/report/page-numbers/index/toc-diff/notes`, `pdf`, `pdf-verify` | Explicit `--json`; parse stdout as JSON |
+| `doctor`, `status` (including `--all`/`--only`), `notes status`, `knowledge status`, `evidence source/partition/report/page-numbers/index/toc-diff/notes`, `pdf`, `pdf-verify` | Explicit `--json`; parse stdout as JSON |
 | `qa` | Read workspace `report.json`, then check freshness with `status --json`; exit 0 means execution finished, not released |
 | `build`, `import`, `g0`, `meta` | Follow actual help, reject nonzero exits, then read applicable state through `status --json` / `report.json`; rerun QA after later edits |
 | `ledger` | Markdown; use `-o` for a file and `status --all --json` for progress decisions, not colored summaries |
@@ -328,6 +330,10 @@ Keep one separate workspace per book; `status --all` and `ledger` are the cross-
 - `status --all --json` recomputes per-book `progress` (`released` / `built_not_released` /
   `preprocessing`), unit counts and words; `ledger` renders them as a table whose
   domain/summary columns the agent fills. **Never hand-maintain the numbers** — recompute.
+- For a targeted check, pass `--only` once or repeatedly to `status` or `ledger`. Each
+  selector is a workspace directory (or `publication.json`) relative to the base or an
+  absolute path. Only those roots are scanned; an invalid unselected workspace has no
+  effect, while an unknown selector or a bad selected workspace fails loudly.
 
 ## Multi-batch outbox archiving (maintenance)
 
