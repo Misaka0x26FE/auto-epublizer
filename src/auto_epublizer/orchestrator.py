@@ -2626,6 +2626,17 @@ def qa(
             str(finding["message"]),
             data=finding.get("data") or {},
         )
+    # 源书完整性：编号表格、图片占位、纯图片页与空单元格必须有逐项处置清单。
+    from .qa.completeness import audit_completeness
+
+    completeness = audit_completeness(store)
+    for finding in completeness["findings"]:
+        audit.add(
+            str(finding["level"]),
+            str(finding["code"]),
+            str(finding["message"]),
+            data=finding.get("data") or {},
+        )
     # 源注清点（P0）：有注文证据却未登记、候选未处置、inventory=unverified 都阻断。
     from .qa.note_inventory_gate import audit_note_inventory
 
@@ -2786,6 +2797,7 @@ def qa(
         note_inventory=note_inventory,
         index_audit=index_audit,
         semantic_audit=semantic_audit,
+        completeness=completeness,
     )
     _write_g0_details(store, report, g0_flags)
     if hygiene_summary.get("error"):
@@ -3071,6 +3083,15 @@ def _derive_next_tasks(
             continue
         reason = str(s.get("reason") or "")
         if s["id"] not in _unit_ids:
+            if reason == "completeness_open":
+                return [
+                    _task(
+                        "completeness",
+                        "源书完整性候选未闭合：运行 completeness 查看候选，回源修复或在 "
+                        "preprocessing/completeness.json 逐项登记处置与证据",
+                        done_when={"cmd": "completeness"},
+                    )
+                ]
             if reason == "report_stale":
                 if report_info["reason"] != "artifacts_changed":
                     return [_task("qa", "报告证据不可核验，重跑 qa（见 report.json）")]
@@ -3187,6 +3208,7 @@ def _derive_next_tasks(
                 "terminology_open": "核对 g0_flags 中未清零的术语",
                 "glossary_conflict_open": "裁决术语冲突并重新校验已译单元",
                 "catalog_open": "核对原页并处理 catalog.csv 的未决项",
+                "completeness_open": "运行 completeness，修复候选或补齐处置清单与证据",
                 "notes_open": "核对 notes status 与 EPUB 注释门的诊断",
                 "audit_failed": "核对成品审计错误并修复对应输入",
                 "epubcheck_not_run": "用 doctor 检查 EPUBCheck，再重跑 qa",
@@ -3473,6 +3495,12 @@ def status(
             stale.append(
                 {"id": "catalog", "status": "included_unbound", "reason": "catalog_binding_broken"}
             )
+    # 源书完整性对账：候选存在但清单缺失/未闭合时，优先派发 completeness。
+    from .qa.completeness import audit_completeness
+
+    completeness_state = audit_completeness(store)
+    if not completeness_state["ok"]:
+        stale.append({"id": "completeness", "status": "open", "reason": "completeness_open"})
     # B2 报告失效对账：报告声称 released 但产物已变 → 过期（不得当当前证据）
     report_info = report_state(store)
     if report_info["stale"]:
@@ -3509,6 +3537,7 @@ def status(
         "has_preprocessing": has_preprocessing,
         "preprocessing_complete": preprocessing_complete,
         "catalog": catalog,
+        "completeness": completeness_state,
         "notes": notes_state,
         "cover": _cover_state(store, pub, cfg),
         "review": review_state,

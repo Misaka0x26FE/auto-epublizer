@@ -1,4 +1,4 @@
-<!-- i18n: source=workflow.zh.md sha256=f797e688c3db7e1960d2cb8593e2323e61f87fbf63d0fcb346ae2c96f246856f -->
+<!-- i18n: source=workflow.zh.md sha256=091f6f7a7729a805a0c1270ac0be75a390e9833dd0e116d2143ae77374d5ba67 -->
 > **English** | [中文](workflow.zh.md)
 
 # Workflow (stage routing + command overview)
@@ -30,11 +30,12 @@ publication.json present         -> resume: status --json to see the state machi
 
 ### Machine output and exit codes
 
-For `status/build/qa/ledger/import/g0 --json`, stdout contains one JSON value. Predictable input errors return `{"error":{"code":"E_INPUT","message":"…"}}`; artifact contract errors use `E_ARTIFACT_CONTRACT` with `artifact/line/field`, exiting 1. status --all and ledger retain every workspace row: invalid workspaces carry `error` and released=false and cause a nonzero exit rather than being silently filtered out.
+For `status/build/qa/completeness/ledger/import/g0 --json`, stdout contains one JSON value. Predictable input errors return `{"error":{"code":"E_INPUT","message":"…"}}`; artifact contract errors use `E_ARTIFACT_CONTRACT` with `artifact/line/field`, exiting 1. status --all and ledger retain every workspace row: invalid workspaces carry `error` and released=false and cause a nonzero exit rather than being silently filtered out.
 
 - build returns `epub/fallback_units/producer`; ledger returns workspace rows (`-o` writes the same JSON while stdout remains JSON).
 - import retains imported/revalidated/pending/skipped/failed/warnings and adds skipped_details. Nonempty failed exits 1; pending and ordinary idempotent skips are not failures. `terms.status_counts/status_source` describes the persisted analysis/glossary.csv, not a claim that seed terms are confirmed.
 - qa returns report.json fields; g0 returns checked_units/flags. Existing exit semantics remain: 0 means the check ran, **not release approval**. Consumers must inspect qa.released/released_reason or g0.flags[].blocking. Input/execution errors exit nonzero.
+- completeness returns candidates and manifest validation: 0 means all closed, 1 means open candidates/manifest errors; input/execution errors also exit nonzero.
 
 ### Machine next-task pointer (weak-model path)
 
@@ -82,8 +83,9 @@ doctor (capability self-check: toolchain + self-reported multimodal/search)
                  the unified store and auto git commit; knowledge push syncs across devices;
                  the remote is built in as the public store auto-epublizer-knowledge, so
                  init needs no --remote)
+  -> completeness (source-table/image-placeholder/image-only/empty-cell candidates -> agent source repair or disposition manifest)
   -> build     (EPUB build -> output/)
-  -> qa        (epubcheck + unpack audit + G5 release -> report.json)
+  -> qa        (epubcheck + unpack audit + completeness gate + G5 release -> report.json)
   -> delivery  (delivery audit: full validation per references/delivery.md + write
                  reviews/delivery-<ts>.md; mandatory, and after all units are built qa
                  will remind with W_DELIVERY_AUDIT_MISSING)
@@ -241,6 +243,7 @@ auto-epublizer evidence table <baseline.xhtml> --epub <book.epub> --member OEBPS
 auto-epublizer evidence report [--json] [--epub <path>] [--workspace <dir>]
 
 # QA (epubcheck zero errors + unpack audit + provenance audit + G5 release decision)
+auto-epublizer completeness [--workspace <dir>] [--json]
 auto-epublizer qa [--epub <path>] [--workspace <dir>]
 #   release follows the reviews/ ledger (v2: scope/lineage/itemized closure evidence); a local clean review closes no other scope
 

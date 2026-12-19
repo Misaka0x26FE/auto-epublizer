@@ -57,7 +57,7 @@ CLI 无法探测），据此选 ingest 路由（见 `references/ingest.md`）。
 |---|---|
 | 首次使用 / 安全续用（必须先于 version/doctor） | `references/work-root.md` |
 | 全新任务 / 状态路由 / 多阶段请求 / 命令总览 / 旧批次归档（`archive` 预览、`--apply`、`--recover`） | `references/workflow.md` |
-| `status/build/qa/ledger/import/g0 --json`、错误字段与退出码 | `references/workflow.md` |
+| `status/build/qa/completeness/ledger/import/g0 --json`、错误字段与退出码 | `references/workflow.md` |
 | 印刷 PDF 封面/图版/宽表、目录绝对页码/`build --toc-page`、按书 `output.css`、出版元数据、`pdf --strict --json`、`pdf-verify` | `references/build.md` |
 | 注文证据清单、页码策略、工作根 dry-run/忽略理由 | `references/workflow.md`、`references/preprocessing.md`、`references/work-root.md` |
 | 弱模型路径：机器「下一任务」指针（`status --json`）+ 原子任务卡 | `references/taskcards/` |
@@ -76,7 +76,7 @@ CLI 无法探测），据此选 ingest 路由（见 `references/ingest.md`）。
 | 旧注码原位与同号候选 `evidence notes --unit`、EPUB 表格逐格核对 `evidence table` | `references/workflow.md` |
 | EPUB 封装、代码/raw HTML、SVG/媒体身份、软件指纹、制作页署名与 nav/NCX 入口 | `references/build.md` |
 | 无源封面的书：生成式封面（`quarto` 界栏 / `hanze-academic` 汉译学术本）、`cover-spec.json` 设计稿、色板/开本/格式、字体降级、源封面优先 | `references/cover.md` |
-| epubcheck + 解包审计、源页/注文/索引覆盖、媒体色彩、视口渲染、PDF/封面时效、正文/注文独立对账 | `references/qa.md` |
+| epubcheck + 解包审计、源页/注文/索引/表格图片完整性覆盖、媒体色彩、视口渲染、PDF/封面时效、正文/注文独立对账 | `references/qa.md` |
 | 文体档案（novel/academic/paper/poetry/newspaper）应用 | `references/style.md` |
 | 放行条件全集 / 错误码速查 / 排障判读 | `references/invariants.md` |
 | 发布/分发成品（GitHub release / 私有分发）、权属与隐私 | `references/publishing.md` |

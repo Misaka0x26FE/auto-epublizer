@@ -9,8 +9,10 @@
 ## 命令
 
 ```bash
+auto-epublizer completeness [--workspace <dir>] [--json]
 auto-epublizer qa [--epub <path>] [--workspace <dir>] [--viewport] [--viewport-widths 320,360,390]
-# 输出：G4 审计：pass/fail；epubcheck errors：N；passed：true/false
+# completeness：源书完整性候选 + agent 处置清单；未闭合时退出 1
+# qa 输出：G4 审计：pass/fail；epubcheck errors：N；passed：true/false
 # --viewport 显式启用 Chromium 窄屏渲染门；缺浏览器/进程失败会显式报错，不写成通过。
 ```
 
@@ -99,6 +101,7 @@ agent 按文件/段索引回 `structured/raw/` 与原页逐注核证边界、续
 |---|---|---|
 | 源件→structured | 源件缺失/越界/不可读/SHA 不符；PDF 缺 raw 页、页号重复/缺页/越界；逐行分区有未解释 `unresolved` | `E_SOURCE_*`；`W_SOURCE_BLOCK_UNMATCHED`、`W_SOURCE_DUPLICATE_PAGE`、`W_OCR_SUSPECT`；页眉/页码等只有在 `catalog.csv` 明确 `excluded`/`absent` 且写理由时才不算丢失 |
 | 源注清点 | 有注文证据却缺 `notes.json`；缺 `note_candidates.jsonl`；当前候选被漏列；候选未处置/绑定错误；`inventory=unverified` | 无正证据时保持 unknown，不冒充“已核证无注” |
+| 源书完整性 | 表格空/破折号占位格、占位式图注、纯图片 raw 页、无对应表格的编号表题；有候选但缺清单、候选未闭合、源哈希失效、证据越界/缺失 | `completeness` 候选由 agent 回源处置；合法保留须写理由与证据 |
 | 索引↔正文/页码 | 含页码引用的索引未声明 `page_numbers.csv`；`policy=none` 却有页码；product 口径越界页码 | `W_INDEX_LABEL_UNMATCHED`、重复标签、无法解析行只作候选；original 印刷页码超出 PDF 页数只报 `W_INDEX_PAGE_ORIGINAL_UNMAPPED`，不按固定偏移换算 |
 | 语义对齐 | 管道表格行宽与表头不一致 `E_TABLE_RAGGED` | 重复目标/源、源译长段逐字相同、源数字消失只报可定位候选，不替代审校 |
 | 成品媒体 | CMYK/无 alpha 四分量、畸形或非 sRGB ICC、ICC 分量不符、PNG/JPEG >8 bit 或解码失败 | WebP/AVIF/GIF/BMP 解码失败保留 warning；像素语义仍须读图 |
@@ -106,9 +109,34 @@ agent 按文件/段索引回 `structured/raw/` 与原页逐注核证边界、续
 | 派生 PDF | `output/<slug>.pdf` 缺旁路清单或与当前 EPUB/清单不一致 `E_PDF_STALE` | PDF 目录页码由 `pdf-verify` 的 strict 检查负责 |
 | 生成封面 | 登记文件 SHA、当前设计摘要、EPUB 包内封面字节不一致 | 源封面/cover 单元优先时不拿生成封面误判源封面 |
 
-`report.json` 对应字段为 `source_coverage`、`note_inventory`、`index_audit`、
+`report.json` 对应字段为 `source_coverage`、`note_inventory`、`completeness`、`index_audit`、
 `semantic_audit`、`viewport_*`；具体错误同时进入 `audit.findings`。源行分区可用
 `auto-epublizer evidence partition --workspace <dir> --json` 逐行定位。
+
+### 源书完整性清单
+
+`auto-epublizer completeness --workspace <dir> --json` 每次重新扫描当前 structured/translation/raw，
+不信任旧清单。候选只表示“必须回源核证”，不自动判定漏译。agent 在
+`preprocessing/completeness.json` 中逐项登记：
+
+```json
+{
+  "schema_version": 1,
+  "source_sha256": "<publication.json.meta.source_sha256>",
+  "items": [
+    {
+      "id": "<completeness 输出中的候选 id>",
+      "disposition": "fixed",
+      "evidence": ["structured/body/ch01.md:12"]
+    }
+  ]
+}
+```
+
+处置方式：`fixed`（候选已消失）、`retained_source_image`（源书原图保留，须写 `description`）、
+`legitimate`（源书原有空格/破折号，须写 `reason`）、`false_positive`（编号命中不是实际表格，
+须写 `reason`）。所有处置都要给工作区内现存文件作为 `evidence`；路径可带 `:行号`。
+当前候选仍存在时不能写 `fixed`。无候选的干净工作区不需要清单。
 
 ## 质量报告 `report.json`
 
@@ -131,6 +159,7 @@ agent 按文件/段索引回 `structured/raw/` 与原页逐注核证边界、续
   `notes register` 时**硬失败**（注文门不得静默跳过）；源注候选清点缺件/漏项/未处置同样阻断
 - 源页/逐行覆盖、索引页码政策、表格行宽、派生 PDF 与生成封面一致性无 error；
   显式启用视口门时 `viewport_ok=true`，未启用不冒充已渲染验收
+- 源书完整性 `completeness.ok=true`、`completeness.counts.open=0`；未闭合 → `completeness_open`
 - 未决术语冲突清零（`glossary_conflicts_open == 0`；未清零 → `glossary_conflict_open`——
   回 analysis/glossary_conflicts.jsonl 裁决写回 glossary.csv 后重跑 qa）
 - 审校有效问题集合清零：`reviews/` 账本（`review/ledger.py`）的
@@ -153,7 +182,7 @@ agent 按文件/段索引回 `structured/raw/` 与原页逐注核证边界、续
 > （`report_stale`，进度降为 `built_not_released`）；须重跑 `build`/`qa` 才恢复。
 > 重跑 qa 时旧成品与当前产物不一致也会被 coverage/drift/注释内容核对拒绝。
 >
-> `preprocessing/terminology_exemptions.csv` 的创建、修改、删除同样使摘要失效；
+> `preprocessing/completeness.json` 与 `preprocessing/terminology_exemptions.csv` 的创建、修改、删除同样使摘要失效；
 > 历史 released 不重写，但 status 标为 stale / `built_not_released`，须重新 QA。
 
 正文与注文独立核对：源 `label`/`ref_id` 不等于显示注号；语义 noteref 与完整脚注/尾注内容
@@ -168,7 +197,8 @@ agent 按文件/段索引回 `structured/raw/` 与原页逐注核证边界、续
 `review_inconsistent`（缺父/成环/父记录不在更早目录/输入摘要不符/结案缺证据/虚增 patched）/
 `review_unknown`（范围内未处置继承问题、或多份旧格式待重登）/
 `unresolved_confirmed`（G2 确认未修订）/ `structure_open`（含 align 缺失/空对照表）/
-`notes_open`（有注书成品注释门未清零）/ `audit_failed` / `provenance_incomplete`
+`notes_open`（有注书成品注释门未清零）/ `completeness_open`（源书完整性候选未闭合）/
+`audit_failed` / `provenance_incomplete`
 （溯源不完整：看 `provenance_findings` 里的 E_UNIT_MISSING/E_UNIT_ORDER/E_MEDIA_LOST/
 E_MEDIA_ORDER/E_MEDIA_EPUB_LOST/E_FN_EPUB_LOST/E_EPUB_PARA_LOST/E_ALIGN_MD_DRIFT/
 E_TOC_FLAT/E_TOC_MISMATCH/E_TOC_SOURCE_LOST/E_TOC_BROKEN_LINK/E_INSERT_MISSING_FILE/
@@ -244,6 +274,8 @@ report.json 落盘的计数字段只有 `inserts_missing_files`（进放行门�
   历史单元没有基线时报告 `align_structure_unknown`（迁移可见性，不阻断放行），第一次
   成功 `import` 后登记。
 - `E_SOURCE_PARTITION_UNRESOLVED` → 源行未进入 structured：运行 `evidence partition` 定位，补齐源行或在 `catalog.csv` 写明有理由的 excluded/absent；不得用空 catalog 假装零缺口。
+- `E_COMPLETENESS_MANIFEST_MISSING` / `E_COMPLETENESS_OPEN` → 运行 `completeness --json`，回源修复候选，或在 `preprocessing/completeness.json` 写 `retained_source_image`/`legitimate`/`false_positive` 及证据；已消失候选写 `fixed`。
+- `E_COMPLETENESS_SOURCE_STALE` / `E_COMPLETENESS_EVIDENCE` → 清单源哈希与当前源件不一致，或证据文件不存在/越界/行号越界；修正清单后重跑。
 - `E_NOTE_CANDIDATES_MISSING` / `E_NOTE_CANDIDATES_INCOMPLETE` → 重跑 `notes candidates`，逐条 disposition=note/not_note 并完成稳定身份绑定。
 - `E_INDEX_PAGE_POLICY_MISSING` → 在 `preprocessing/page_numbers.csv` 声明 original/product/none、理由与映射证据。
 - `E_MEDIA_COLORSPACE` / `E_MEDIA_ICC` / `E_MEDIA_BIT_DEPTH` / `E_MEDIA_DECODE` → 回源重抽/转换为 sRGB 8-bit 后重建；不要手改 EPUB 包。

@@ -19,6 +19,7 @@
 
 | 文档 | 状态 | 内容 |
 |---|---|---|
+| [2026-12-19-source-completeness-gate.md](2026-12-19-source-completeness-gate.md) | 实施中 | 源表/图片占位/纯图片页/空单元格候选扫描、agent 处置清单、QA 硬门与报告摘要 |
 | [2026-12-15-noto-cjk-sc-face.md](2026-12-15-noto-cjk-sc-face.md) | 已完成（见计划文件） | TTC/OTC 按名称表选 SC 字面、PyMuPDF 运行时字体名核验、封面字体契约升级与旧 JP 字面成品重绘 |
 | [2026-11-03-publication-typography-system.md](2026-11-03-publication-typography-system.md) | 已实施 M1（P0–P2）；P3–P9 待实施 | 借鉴前端设计系统、语义组件、响应式与视觉回归；EPUB/PDF 双端排版规则、合成样本册、诊断、CI与实书试点任务 |
 | [2026-11-03-issue-pr-repair-handoff.md](2026-11-03-issue-pr-repair-handoff.md) | 已实施（T0–T7/T9/T10 完成；T6a 延期、T8 实书 blocked） | 38 个开放 issue / 17 个历史 PR 全覆盖；批次清单协议、归档冲突、卫生扫描范围、版面 raw 身份、PDF 整书缩放与角色/混合强调、修复职责与 T9 决定；全量 1300 passed / 1 skipped |

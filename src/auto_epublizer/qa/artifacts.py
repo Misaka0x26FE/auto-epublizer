@@ -169,6 +169,7 @@ def artifacts_digest(store: Any, *, epub_path: str | Path | None = None) -> str:
         "preprocessing/style_exemptions.csv",
         "preprocessing/note-review.json",
         "preprocessing/media-map.json",
+        "preprocessing/completeness.json",
         "analysis/style.md",
         "analysis/glossary.csv",
         "analysis/glossary_conflicts.jsonl",

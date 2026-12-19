@@ -1,4 +1,4 @@
-<!-- i18n: source=delivery.zh.md sha256=22aa11848bfa6a767e64e6c832da551f86752bbde6a8f2c418632fa49278a06f -->
+<!-- i18n: source=delivery.zh.md sha256=ce5deb50d5a6d31a9199cd92196381d0d59d0976bc65c2c5f94eecfe69a359ab -->
 > **English** | [中文](delivery.zh.md)
 
 # Delivery (delivery audit: mandatory full validation after qa and before delivery)
@@ -22,6 +22,7 @@ After `qa` returns `released=True` and before handing the product to the user/di
 
 ```bash
 auto-epublizer preprocess          # idempotently refresh facts (reconcile against current artifacts, not an old snapshot)
+auto-epublizer completeness --json # all source-table/image-placeholder/image-only/empty-cell candidates closed
 auto-epublizer qa                  # confirm released=True; released_reason=ok
 auto-epublizer qa --viewport       # explicitly run the 320/360/390px Chromium gate; missing browser fails
 ```
@@ -37,7 +38,7 @@ auto-epublizer qa --viewport       # explicitly run the 320/360/390px Chromium g
 | `align_md_drift` | 0 (translation body consistent with alignment) |
 | `g0_terminology_open` / `g0_structure_open` | 0 / 0 |
 | `glossary_conflicts_open` / `catalog_unresolved_open` | 0 / 0 |
-| `source_coverage` / `note_inventory` / `index_audit` / `semantic_audit` | no errors; verify every candidate against source |
+| `source_coverage` / `note_inventory` / `completeness` / `index_audit` / `semantic_audit` | no errors; verify every candidate against source; `completeness.counts.open=0` |
 | `viewport_checked` / `viewport_ok` | true / true when explicitly run; never claim render acceptance otherwise |
 | `W_INSERT_NO_DESC` / `W_REPAIR_UNRESOLVED` / `W_REPAIR_STALE_UNIT` / `W_DELIVERY_AUDIT_MISSING` | review and handle item by item (see §4) |
 

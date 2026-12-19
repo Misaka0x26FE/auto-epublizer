@@ -29,12 +29,13 @@
 | `g0_structure_open == 0`（**blocking** 的 align/marker/footnote/heading/table/fidelity 违例） | `structure_open` |
 | `notes_ok`（有注书：成品注释门 findings 为空；无注书零对零） | `notes_open` |
 | `catalog_unresolved_open == 0`（源盘点未决项；catalog.csv 存在时才检查） | `catalog_open` |
+| `completeness.ok == true` 且 `completeness.counts.open == 0`（源表/图片占位/纯图片页/空单元格候选全部处置） | `completeness_open` |
 | `audit.ok`（G4 解包审计零 error） | `audit_failed` |
 | `prov_ok`（coverage≈1.0 或 null、units_missing/media_lost/inserts_missing_files/toc_flat、findings 无 error 级） | `provenance_incomplete` |
 | `epubcheck.ran == true`（jar 缺失或未执行=未验证不放行） | `epubcheck_not_run` |
 | `epubcheck.returncode == 0` 且 `epubcheck.errors == 0`（真实进程成功，无错误） | `epubcheck_errors` |
 
-reason 判定优先级 = 上表自上而下（先 g0 硬缺陷 → 冲突 → 结构 → 注释 → 审校 → 审计 → 溯源 → epubcheck）。
+reason 判定优先级 = 上表自上而下（先 g0 硬缺陷 → 冲突 → 结构 → 注释 → 审校 → 源盘点 → 完整性 → 审计 → 溯源 → epubcheck）。
 
 **报告时效（B2）**：`report.json` 记录生成时刻的 `artifacts_digest`（源哈希 + 各单元
 structured/translation/align + 注释文件 + 最新审校 result.json + 成品字节）与被审计的
@@ -123,6 +124,9 @@ structured/translation/align + 注释文件 + 最新审校 result.json + 成品�
 | E_SOURCE_PARTITION_UNRESOLVED / E_SOURCE_PARTITION_UNKNOWN | E | 源行无去向或分区证据未知 → 补 structured 或写有理由的 catalog |
 | W_SOURCE_BLOCK_UNMATCHED / W_SOURCE_DUPLICATE_PAGE / W_OCR_SUSPECT | W | 源块/重页/OCR 字符候选 → 回原页核证 |
 | E_SOURCE_NOTES_UNREGISTERED / E_NOTE_CANDIDATES_MISSING / E_NOTE_CANDIDATES_INCOMPLETE / E_NOTE_CANDIDATES_UNDISPOSED | E | 源注未登记或候选清点缺件/漏项/未处置 → 重跑 notes candidates 并绑定 |
+| E_COMPLETENESS_MANIFEST_MISSING / E_COMPLETENESS_MANIFEST_INVALID / E_COMPLETENESS_OPEN | E | 源书完整性候选缺清单/清单非法/未闭合 → 运行 completeness，修复候选或补处置与证据 |
+| E_COMPLETENESS_SOURCE_STALE / E_COMPLETENESS_ITEM_INVALID / E_COMPLETENESS_ITEM_UNKNOWN / E_COMPLETENESS_EVIDENCE | E | 清单源哈希失效/条目非法或未知/证据缺失越界 → 修正 completeness.json 后重跑 |
+| W_COMPLETENESS_RETAINED | W | 已登记理由与证据的保留源图/合法空格/误报 → 交付审计逐项过目 |
 | E_INDEX_PAGE_RANGE / E_INDEX_PAGE_POLICY / E_INDEX_PAGE_POLICY_MISSING | E | 索引页码越界/政策冲突/未声明 → 修索引或 page_numbers.csv |
 | W_INDEX_LABEL_UNMATCHED / W_INDEX_UNRESOLVED / W_INDEX_DUPLICATE_LABEL | W | 索引标签/行/重复候选 → 回源核证 |
 | W_INDEX_PAGE_ORIGINAL_UNMAPPED | W | 原书印刷页码超出源 PDF 页数；不得按固定偏移换算，回版权页/版次核证 |
@@ -138,6 +142,7 @@ structured/translation/align + 注释文件 + 最新审校 result.json + 成品�
   （`import` 推 translated→aligned；`import --reviewed` 推 aligned→reviewed；
   `build` 推 built；reviewed/built 跳过重导）。
 - 权威真相：`publication.json`（不手编；元数据经 `meta` 命令写）、glossary.csv。
+- 源书完整性处置清单：`preprocessing/completeness.json`（agent 撰写，`completeness` 校验，QA 硬门；字节进入报告摘要）。
 - import 阻断（errors）：缺文件、align 断号/空译文、**对照表 src 不在源文中**、
   **表格形状不守恒**。import 告警（warnings）：terminology/marker/footnote/fidelity
   前向缺块/length（硬缺陷类红色显示，漏修被 G5 兜底）。

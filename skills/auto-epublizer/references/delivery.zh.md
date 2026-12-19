@@ -16,6 +16,7 @@
 
 ```bash
 auto-epublizer preprocess          # 幂等刷新 facts（对账以当前产物为准，不用旧快照）
+auto-epublizer completeness --json  # 源表/图片占位/纯图片页/空单元格候选必须全部闭合
 auto-epublizer qa                  # 确认 released=True；released_reason=ok
 auto-epublizer qa --viewport       # 显式跑 320/360/390px Chromium 渲染门；缺浏览器即失败
 ```
@@ -31,7 +32,7 @@ auto-epublizer qa --viewport       # 显式跑 320/360/390px Chromium 渲染门�
 | `align_md_drift` | 0（译文正文与对照表一致） |
 | `g0_terminology_open` / `g0_structure_open` | 0 / 0 |
 | `glossary_conflicts_open` / `catalog_unresolved_open` | 0 / 0 |
-| `source_coverage` / `note_inventory` / `index_audit` / `semantic_audit` | 无 error；候选逐条回源处置 |
+| `source_coverage` / `note_inventory` / `completeness` / `index_audit` / `semantic_audit` | 无 error；候选逐条回源处置；`completeness.counts.open=0` |
 | `viewport_checked` / `viewport_ok` | 显式验收时 true / true；未跑不得写“已渲染验收” |
 | `W_INSERT_NO_DESC` / `W_REPAIR_UNRESOLVED` / `W_REPAIR_STALE_UNIT` / `W_DELIVERY_AUDIT_MISSING` | 逐条过目处置（见 §4） |
 

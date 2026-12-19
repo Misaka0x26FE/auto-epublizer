@@ -1,4 +1,4 @@
-<!-- i18n: source=qa.zh.md sha256=7b9968a24c2815a06fa0b4ec3ec2525eff4f30bd78adeb8fbc13f57b8df85106 -->
+<!-- i18n: source=qa.zh.md sha256=e3996865ea4cdea85d46bd096297e858f2c5fa259b524b79959d5f0635df7156 -->
 > **English** | [中文](qa.zh.md)
 
 # QA (epubcheck + unpack audit)
@@ -11,8 +11,10 @@ The `qa` command performs structural QA (G4) on the finished EPUB and writes
 ## Command
 
 ```bash
+auto-epublizer completeness [--workspace <dir>] [--json]
 auto-epublizer qa [--epub <path>] [--workspace <dir>] [--viewport] [--viewport-widths 320,360,390]
-# Output: G4 audit: pass/fail; epubcheck errors: N; passed: true/false
+# completeness: source-integrity candidates + agent disposition manifest; exits 1 while open
+# qa output: G4 audit: pass/fail; epubcheck errors: N; passed: true/false
 # --viewport explicitly enables the Chromium narrow-viewport gate; a missing browser or failed process is an explicit error, never a pass.
 ```
 
@@ -108,6 +110,7 @@ These gates read current workspace and product bytes only. They call no LLM and 
 |---|---|---|
 | Source → structured | Source missing/outside workspace/unreadable/SHA mismatch; PDF missing raw pages, duplicate/gapped/out-of-range page numbers; unexplained `unresolved` rows in the line partition | `E_SOURCE_*`; `W_SOURCE_BLOCK_UNMATCHED`, `W_SOURCE_DUPLICATE_PAGE`, `W_OCR_SUSPECT`; running heads/page numbers count as approved noise only when `catalog.csv` explicitly marks them `excluded`/`absent` with a reason |
 | Source-note inventory | Note evidence without `notes.json`; missing `note_candidates.jsonl`; omitted current candidates; undisposed/misbound candidates; `inventory=unverified` | No positive evidence stays unknown, never “verified no notes” |
+| Source completeness | Empty/dash placeholder cells, placeholder image captions, image-only raw pages, numbered captions without a table; candidates without a manifest, open candidates, stale source hash, missing/escaping evidence | `completeness` candidates require agent source review; legitimate retention needs a reason and evidence |
 | Index ↔ body/pages | Page-referencing index without `page_numbers.csv`; `policy=none` with page references; out-of-range product pages | Unmatched/duplicate/unresolved labels are candidates; original printed pages beyond PDF count only produce `W_INDEX_PAGE_ORIGINAL_UNMAPPED`, never a fixed-offset conversion |
 | Semantic alignment | Ragged pipe-table row width `E_TABLE_RAGGED` | Duplicate targets/sources, long identical source/target and missing source numbers are locatable candidates, not a substitute for review |
 | Product media | CMYK/four-component non-alpha, malformed or non-sRGB ICC, ICC channel mismatch, PNG/JPEG >8 bit or decode failure | WebP/AVIF/GIF/BMP decode failures remain warnings; pixel meaning still requires image reading |
@@ -115,9 +118,36 @@ These gates read current workspace and product bytes only. They call no LLM and 
 | Derived PDF | `output/<slug>.pdf` lacks a sidecar manifest or disagrees with the current EPUB/manifest (`E_PDF_STALE`) | PDF TOC page accuracy belongs to `pdf-verify` strict checks |
 | Generated cover | Record SHA, current design digest and packaged cover bytes disagree | A confirmed source cover or cover unit takes precedence; generated-cover checks never judge a source cover |
 
-The matching `report.json` fields are `source_coverage`, `note_inventory`, `index_audit`,
-`semantic_audit` and `viewport_*`; errors also appear in `audit.findings`. Use
+The matching `report.json` fields are `source_coverage`, `note_inventory`, `completeness`,
+`index_audit`, `semantic_audit` and `viewport_*`; errors also appear in `audit.findings`. Use
 `auto-epublizer evidence partition --workspace <dir> --json` for line-level source locations.
+
+### Source completeness manifest
+
+`auto-epublizer completeness --workspace <dir> --json` rescans current
+structured/translation/raw bytes and never trusts an old manifest. A candidate means
+“verify against the source”, not an automatic omission verdict. The agent records each item
+in `preprocessing/completeness.json`:
+
+```json
+{
+  "schema_version": 1,
+  "source_sha256": "<publication.json.meta.source_sha256>",
+  "items": [
+    {
+      "id": "<candidate id from completeness output>",
+      "disposition": "fixed",
+      "evidence": ["structured/body/ch01.md:12"]
+    }
+  ]
+}
+```
+
+Dispositions: `fixed` (candidate disappeared), `retained_source_image` (source image retained;
+requires `description`), `legitimate` (source-authored blank/dash; requires `reason`), and
+`false_positive` (numbered hit is not a real table; requires `reason`). Every disposition needs
+an existing workspace-relative evidence file, optionally with `:line`. A current candidate
+cannot be marked `fixed`. A clean workspace with no candidates needs no manifest.
 
 ## Quality report `report.json`
 
@@ -145,6 +175,8 @@ The matching `report.json` fields are `source_coverage`, `note_inventory`, `inde
 - No errors from source-page/line coverage, index page policy, table row width, derived PDF
   or generated-cover consistency. When explicitly enabled, `viewport_ok=true`; otherwise no
   real-render acceptance is claimed.
+- Source completeness `completeness.ok=true` and `completeness.counts.open=0`; otherwise
+  `completeness_open`.
 - Unresolved terminology conflicts cleared (`glossary_conflicts_open == 0`; if not
   cleared → `glossary_conflict_open` — go back to analysis/glossary_conflicts.jsonl,
   arbitrate and write back to glossary.csv, then rerun qa)
@@ -177,8 +209,9 @@ The matching `report.json` fields are `source_coverage`, `note_inventory`, `inde
 > rejects an old product that disagrees with the current artifacts (coverage/drift/note
 > content reconciliation).
 
-Creating, changing or removing `preprocessing/terminology_exemptions.csv` also invalidates
-the digest. Historical released fields are not rewritten, but status becomes stale /
+Creating, changing or removing `preprocessing/completeness.json` or
+`preprocessing/terminology_exemptions.csv` also invalidates the digest. Historical released
+fields are not rewritten, but status becomes stale /
 `built_not_released`; rerun QA.
 
 The same applies to `preprocessing/style_exemptions.csv`, `analysis/style.md`, and each
@@ -198,7 +231,8 @@ closure without evidence, inflated patched count) / `review_unknown` (inherited 
 undisposed inside scope, or several legacy records awaiting re-registration) /
 `unresolved_confirmed` (G2 confirmed but unrevised) / `structure_open` (includes empty or
 missing alignment on registered units) / `notes_open` (product note gate not cleared for a
-book with notes) / `audit_failed` /
+book with notes) / `completeness_open` (source-completeness candidates not closed) /
+`audit_failed` /
 `provenance_incomplete` (incomplete provenance: locate via the
 E_UNIT_MISSING/E_UNIT_ORDER/E_MEDIA_LOST/E_MEDIA_ORDER/E_MEDIA_EPUB_LOST/E_FN_EPUB_LOST/E_EPUB_PARA_LOST/E_ALIGN_MD_DRIFT/
 E_TOC_FLAT/E_TOC_MISMATCH/E_TOC_SOURCE_LOST/E_TOC_BROKEN_LINK/E_INSERT_MISSING_FILE/
@@ -287,6 +321,8 @@ the provenance result object and are not persisted — when a count is needed, t
   `align_structure_unknown` (migration visibility, not a release blocker) and register on the
   first successful `import`.
 - `E_SOURCE_PARTITION_UNRESOLVED` → a source line never entered structured: run `evidence partition`, restore it or record a reasoned excluded/absent row in `catalog.csv`; an empty catalog is not zero-gap evidence.
+- `E_COMPLETENESS_MANIFEST_MISSING` / `E_COMPLETENESS_OPEN` → run `completeness --json`, repair candidates against the source, or record `retained_source_image`/`legitimate`/`false_positive` with evidence in `preprocessing/completeness.json`; disappeared candidates use `fixed`.
+- `E_COMPLETENESS_SOURCE_STALE` / `E_COMPLETENESS_EVIDENCE` → the manifest source hash disagrees with the current source, or evidence is missing/escaping/out of range; fix the manifest and rerun.
 - `E_NOTE_CANDIDATES_MISSING` / `E_NOTE_CANDIDATES_INCOMPLETE` → rerun `notes candidates`, dispose every row as note/not_note and complete stable identity binding.
 - `E_INDEX_PAGE_POLICY_MISSING` → declare original/product/none, reason and mapping evidence in `preprocessing/page_numbers.csv`.
 - `E_MEDIA_COLORSPACE` / `E_MEDIA_ICC` / `E_MEDIA_BIT_DEPTH` / `E_MEDIA_DECODE` → re-extract/convert to sRGB 8-bit and rebuild; never patch the EPUB directly.

@@ -1,4 +1,4 @@
-<!-- i18n: source=AGENTS.zh.md sha256=3a35c7b7ca208b6f72ff9e32dda3d3a389274693cacc591f53ea2abfb548e512 -->
+<!-- i18n: source=AGENTS.zh.md sha256=d6e7626ff970a976c8da43529a08c0df784ef0e5d7ba0a5b769439b4f57343c3 -->
 > **English** | [中文](AGENTS.zh.md)
 
 # auto-epublizer repository guide (for coding agents developing/maintaining this project)
@@ -183,7 +183,8 @@ auto-epublizer pdf-verify --pdf output/book.pdf  # reconcile source EPUB/PDF has
 auto-epublizer archive <outbox> [--apply|--recover]  # archive old batches: read-only preview by default; --apply moves, rewrites links, extends ignore rules transactionally
 
 # 8. QA (G0 static validation + G4 audit + G5 release summary → report.json)
-auto-epublizer qa             # structure audit + epubcheck
+auto-epublizer completeness   # source table/image-placeholder/image-only/empty-cell candidates + agent manifest
+auto-epublizer qa             # structure audit + epubcheck + completeness hard gate
 #    Release is decided by the review ledger (review/ledger.py): v2 result.json scope/lineage and
 #    itemized closure evidence; a local clean review does not close other scopes; missing parent,
 #    cycles or mismatched input digests never release
@@ -314,6 +315,7 @@ stay Chinese-only.
 ├── preprocessing/    ⑧ preprocessing layer: facts.json/facts.md (CLI zero-token facts) +
 │                       agent-written todo.md (detailed task list) / plan/global/units/terms/risks/report
 │                       + catalog.csv (optional source inventory: included/physical/excluded/unresolved)
+│                       + completeness.json (agent source-integrity dispositions; required when candidates exist)
 │                       + repairs.jsonl (optional semantic-repair trace: done/unresolved)
 │                       + structure.csv (optional structural-rebuild list, used by restructure)
 │                       + note_candidates.jsonl (books with notes: candidates + dispositions exported by notes candidates)
